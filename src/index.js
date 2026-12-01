@@ -163,6 +163,15 @@ import {
   readLoginNonce,
   serializeLoginNonce,
 } from "./login-confirmation.js";
+import {
+  APP_VERSION,
+  createFeedbackItem,
+  emailFeedbackScreenshots,
+  listPublicFeedback,
+  parseFeedbackRequest,
+  updateFeedbackTriage,
+  validateFeedbackInput,
+} from "./feedback.js";
 
 const API_CACHE = "public, max-age=300, stale-while-revalidate=600";
 const FEED_CACHE = "public, max-age=300";
@@ -301,6 +310,19 @@ const application = {
         organization: url.pathname === "/api/submit-organization",
       });
     }
+    if (url.pathname === "/api/feedback") {
+      if (request.method === "GET") return handleFeedbackList(env, url);
+      if (request.method === "POST") {
+        const limited = await formLimited(
+          request,
+          env,
+          "Feedback submissions are temporarily unavailable.",
+        );
+        if (limited) return limited;
+        return handleFeedbackSubmit(request, env, ctx);
+      }
+      return json({ ok: false, error: "Method not allowed" }, 405);
+    }
     if (url.pathname === "/api/profile") {
       if (request.method === "POST")
         return handleProfileUpsert(request, env, ctx);
@@ -437,6 +459,11 @@ const application = {
       /^\/api\/admin-data\/queue(?:\/(\d+))?$/i,
     );
     if (adminQueue) return handleAdminQueue(request, env, adminQueue[1]);
+    const adminFeedback = url.pathname.match(
+      /^\/api\/admin-data\/feedback(?:\/([a-z0-9-]{4,80}))?$/i,
+    );
+    if (adminFeedback)
+      return handleAdminFeedback(request, env, adminFeedback[1]);
     const managedOrganization = url.pathname.match(
       /^\/api\/organizations\/([0-9a-f-]{36})\/manage$/i,
     );
@@ -489,6 +516,7 @@ const application = {
       return json({
         ok: true,
         env: env.ENV_NAME || "production",
+        version: APP_VERSION,
         prelaunch: isPrelaunchGateEnabled(env),
         dataApi: !!env.DB,
       });
@@ -3686,4 +3714,247 @@ async function verifyTurnstile(env, token, ip) {
 
 function str(v) {
   return (typeof v === "string" ? v : "").trim().slice(0, 5000);
+}
+
+// ---- Beta feedback (/beta-form, /api/feedback) ---------------------------------
+async function handleFeedbackList(env, url) {
+  if (!env.DB) {
+    return json({ ok: true, version: APP_VERSION, items: [] }, 200, "no-store");
+  }
+  try {
+    const items = await listPublicFeedback(env.DB, {
+      limit: url.searchParams.get("limit") || 50,
+      type: url.searchParams.get("type") || "",
+      status: url.searchParams.get("status") || "",
+    });
+    return json({ ok: true, version: APP_VERSION, items }, 200, "no-store");
+  } catch (err) {
+    // Graceful empty list before migration 0029 is applied
+    if (/no such table/i.test(String(err && err.message))) {
+      return json({ ok: true, version: APP_VERSION, items: [] }, 200, "no-store");
+    }
+    console.error("feedback list failed:", err);
+    return json(
+      { ok: false, error: "Could not load feedback status right now." },
+      500,
+      "no-store",
+    );
+  }
+}
+
+async function handleFeedbackSubmit(request, env, ctx) {
+  const parsed = await parseFeedbackRequest(request);
+  if (!parsed.ok) {
+    return json({ ok: false, error: parsed.error }, parsed.status, "no-store");
+  }
+  const { fields, files } = parsed;
+
+  // Honeypot — bots fill the hidden "company" field. Accept silently, do nothing.
+  if (str(fields.company)) {
+    return json({ ok: true, ticket_code: "ASNM-OK" }, 200, "no-store");
+  }
+
+  if (
+    !(await verifyTurnstile(
+      env,
+      str(fields.cf_token),
+      request.headers.get("CF-Connecting-IP"),
+    ))
+  ) {
+    return json(
+      {
+        ok: false,
+        error: "Verification failed. Please reload the page and try again.",
+      },
+      403,
+      "no-store",
+    );
+  }
+
+  let sessionEmail = "";
+  if (betaAuthReady(env)) {
+    try {
+      const session = await readBetaSession(request, env.DB, betaAuthSecret(env));
+      if (session?.email) sessionEmail = session.email;
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  const validated = validateFeedbackInput(fields, {
+    envName: env.ENV_NAME || "production",
+    sessionEmail,
+  });
+  if (!validated.ok) {
+    return json(
+      { ok: false, error: validated.error },
+      validated.status,
+      "no-store",
+    );
+  }
+  const item = validated.value;
+
+  let record = null;
+  if (env.DB) {
+    try {
+      record = await createFeedbackItem(env.DB, item, files);
+    } catch (err) {
+      if (!/no such table/i.test(String(err && err.message))) {
+        console.error("feedback D1 save failed:", err);
+        return json(
+          { ok: false, error: "Could not save your feedback right now. Please try again." },
+          500,
+          "no-store",
+        );
+      }
+    }
+  }
+
+  const fallbackTicket = record?.ticket_code || `ASNM-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+  const ticketCode = fallbackTicket;
+
+  let intakeId = null;
+  if (env.INTAKE) {
+    try {
+      const id = str(fields.sid).slice(0, 80) || record?.id || crypto.randomUUID();
+      const now = record?.created_at || new Date().toISOString();
+      const summary = `[${ticketCode}] ${item.item_type === "bug" ? "Bug" : "Suggestion"}: ${item.title.slice(0, 120)}`.replace(/[\r\n]+/g, " ");
+      const source = str(fields.source).slice(0, 80) || "asnm-beta-form";
+      const intakePayload = {
+        ticket_code: ticketCode,
+        item_type: item.item_type,
+        severity: item.severity,
+        component: item.component,
+        environment: item.environment,
+        release_version: item.release_version,
+        page_url: item.page_url || "",
+        listing_id: item.listing_id || "",
+        listing_name: item.listing_name || "",
+        browser_device: item.browser_device || "",
+        description: item.description,
+        reproduction_steps: item.reproduction_steps || "",
+        expected_result: item.expected_result || "",
+        actual_result: item.actual_result || "",
+        video_url: item.video_url || "",
+        screenshots: files.map((f) => `${f.original_file_name} (${f.file_size_bytes} bytes)`).join("; "),
+      };
+      await env.INTAKE.batch([
+        env.INTAKE.prepare(
+          `INSERT OR IGNORE INTO intake (id,received_at,site,kind,name,email,summary,payload,source,is_canary) VALUES (?,?,'adaptivesportsnearme.com','beta-feedback',?,?,?,?,?,0)`,
+        ).bind(
+          id,
+          now,
+          item.reported_by_name || null,
+          item.reported_by_email || null,
+          summary,
+          JSON.stringify(intakePayload),
+          source,
+        ),
+        env.INTAKE.prepare(
+          "INSERT OR IGNORE INTO intake_delivery_claims (intake_id,state) VALUES (?,'pending')",
+        ).bind(id),
+      ]);
+      intakeId = id;
+    } catch (err) {
+      console.error("feedback intake save failed:", err);
+      if (!record) {
+        return json(
+          { ok: false, error: "Could not record your feedback right now. Please try again." },
+          500,
+          "no-store",
+        );
+      }
+    }
+  }
+
+  if (!record && !intakeId) {
+    return json(
+      { ok: false, error: "Feedback storage is not configured right now." },
+      503,
+      "no-store",
+    );
+  }
+
+  if (intakeId) {
+    const notice = notifyIntake(env, intakeId).catch((err) => {
+      console.error("feedback intake notice failed:", err);
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(notice);
+    else await notice;
+  }
+
+  if (item.reported_by_email) {
+    await queueFormConfirmation(env, ctx, {
+      kind: "feedback",
+      email: item.reported_by_email,
+      program: `${ticketCode}: ${item.title}`,
+      key: record?.id || intakeId || ticketCode,
+    });
+  }
+
+  if (files.length) {
+    const attJob = emailFeedbackScreenshots(
+      env,
+      record || { id: intakeId || ticketCode, ticket_code: ticketCode },
+      item,
+      record?.attachments || files,
+    ).catch((err) => {
+      console.error("feedback screenshot email failed:", err);
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(attJob);
+    else await attJob;
+  }
+
+  return json(
+    {
+      ok: true,
+      ticket_code: ticketCode,
+      id: record?.id || intakeId,
+      attachments: files.length,
+    },
+    200,
+    "no-store",
+  );
+}
+
+async function handleAdminFeedback(request, env, id) {
+  const session = await authorizedAdminSession(request, env);
+  if (!session) {
+    return json(
+      { ok: false, error: "Sign in to access the admin dashboard." },
+      401,
+      ADMIN_AUTH_CACHE,
+    );
+  }
+  if (!env.DB) {
+    return json({ ok: false, error: "Database unavailable." }, 503, ADMIN_AUTH_CACHE);
+  }
+  try {
+    if (!id && request.method === "GET") {
+      const { results } = await env.DB.prepare(
+        `SELECT f.*, (SELECT count(*) FROM feedback_attachments a WHERE a.bug_id = f.id) AS attachment_count
+         FROM feedback_items f
+         ORDER BY f.created_at DESC
+         LIMIT 200`,
+      ).all();
+      return json({ ok: true, items: results || [] }, 200, ADMIN_AUTH_CACHE);
+    }
+    if (id && request.method === "PATCH") {
+      const patch = await readBody(request);
+      if (!patch || typeof patch !== "object") {
+        return json({ ok: false, error: "Invalid update payload." }, 400, ADMIN_AUTH_CACHE);
+      }
+      const updated = await updateFeedbackTriage(env.DB, id, patch);
+      return updated
+        ? json({ ok: true, item: updated }, 200, ADMIN_AUTH_CACHE)
+        : json({ ok: false, error: "Feedback item not found." }, 404, ADMIN_AUTH_CACHE);
+    }
+    return json({ ok: false, error: "Method not allowed" }, 405, ADMIN_AUTH_CACHE);
+  } catch (err) {
+    if (err instanceof Error && /-invalid$/.test(err.message)) {
+      return json({ ok: false, error: "Invalid field value." }, 422, ADMIN_AUTH_CACHE);
+    }
+    console.error("admin feedback error:", err);
+    return json({ ok: false, error: "Admin feedback action failed." }, 500, ADMIN_AUTH_CACHE);
+  }
 }

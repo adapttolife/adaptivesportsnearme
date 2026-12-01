@@ -2299,7 +2299,7 @@ export function whereForm({
 
 export function betaBar() {
   if (store.get("asnm.beta", 1) === 0) return "";
-  return `<div class="beta"><p>This directory is new and still growing. <a href="/help">Help us build it</a></p><button type="button" class="iconbtn" data-dismiss-beta aria-label="Hide this message">${icon("x", 20)}</button></div>`;
+  return `<div class="beta"><p>This directory is new and still growing. <a href="/beta-form" data-feedback-link>Report a bug or idea</a> · <a href="/help">Help us build it</a></p><button type="button" class="iconbtn" data-dismiss-beta aria-label="Hide this message">${icon("x", 20)}</button></div>`;
 }
 
 export function header() {
@@ -2367,7 +2367,8 @@ export function drawerList(active = "") {
         item("add-organization", "/add/organization", "Add an organization") +
         item("manage", "/manage", "Manage your organization") +
         item("add-event", "/add/event", "Add an event") +
-        item("help", "/help", "Claim your organization"),
+        item("help", "/help", "Claim your organization") +
+        item("beta-form", "/beta-form", "Beta feedback"),
     ),
     sec("Your account", item("account", "/account", "Saved items")),
     sec(
@@ -2399,9 +2400,9 @@ export function footer() {
   return `<div class="ft"><div class="ft-brand"><img src="/app/logo.svg" alt="" width="40" height="40"><div class="ft-brand-text"><p class="ft-name">Adaptive Sports Near Me</p><p>${esc(PRODUCT_LINE)}</p></div></div>
 <div class="ft-cols"><div><h2 class="ft-h">Find</h2><ul>${near ? li("Programs near you", near) : `<li><button type="button" data-open="search">Programs near you</button></li>`}${li("Sports", "/sports")}${li("Grants", "/grants")}${li("Events", "/events")}${li("Guides", "/resources")}</ul></div>
 <div><h2 class="ft-h">Browse</h2><ul>${li("States", "/states")}${li("Organizations", "/organizations")}${li("Blog", "/blog")}</ul></div>
-<div><h2 class="ft-h">Help build this</h2><ul>${li("Add a program", "/add/program")}${li("Add an event", "/add/event")}${li("Claim your organization", "/help")}</ul></div>
+<div><h2 class="ft-h">Help build this</h2><ul>${li("Add a program", "/add/program")}${li("Add an event", "/add/event")}${li("Claim your organization", "/help")}${li("Beta feedback", "/beta-form")}</ul></div>
 <div><h2 class="ft-h">About this directory</h2><ul>${li("How we check listings", "/about")}${li("Email updates", "/letter")}${li("Build with us", "/build")}${li("Accessibility", "/about#accessibility")}</ul></div></div>
-<div class="ft-fine"><p class="ft-fine">Made with <span role="img" aria-label="love">❤️</span> by <a href="https://adapttolife.org">Adapt To Life</a>. © 2026 · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p></div></div>`;
+<div class="ft-fine"><p class="ft-fine">Made with <span role="img" aria-label="love">❤️</span> by <a href="https://adapttolife.org">Adapt To Life</a>. © 2026 · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · v0.9.0-beta</p></div></div>`;
 }
 
 /** Render output for any unknown route, id or key. */
@@ -2753,6 +2754,8 @@ const ROUTES = [
   ["/add/organization", "forms"],
   ["/add/event", "forms"],
   ["/update/:id", "forms"],
+  ["/beta-form", "beta-form"],
+  ["/feedback", "beta-form"],
   ["/manage", "manage"],
   ["/manage/organizations", "manage"],
   ["/manage/organizations/:id/edit", "manage"],
@@ -2899,6 +2902,7 @@ function defaultActive(name, path, params) {
   if (path === "/add/program") return "add-program";
   if (path === "/add/organization") return "add-organization";
   if (path === "/add/event") return "add-event";
+  if (path === "/beta-form" || path === "/feedback") return "beta-form";
   if (path === "/manage" || path.startsWith("/manage/")) return "manage";
   if (path === "/account") return "account";
   if (name === "help") return path.slice(1);
@@ -3054,11 +3058,16 @@ async function render({ force = false } = {}) {
         return null;
       })
     : Promise.resolve(null);
-  try {
-    data = await loadData();
-  } catch (e) {
-    console.error(e);
-    failed = true;
+  // Beta feedback must stay reachable even if the directory API is down.
+  if (name === "beta-form") {
+    data = await loadData().catch(() => null);
+  } else {
+    try {
+      data = await loadData();
+    } catch (e) {
+      console.error(e);
+      failed = true;
+    }
   }
   mod = await viewP;
   if (name && !mod) failed = true;
@@ -3684,7 +3693,7 @@ export async function warmTurnstile(form) {
 /** The form's Turnstile token. It only shows a challenge when Cloudflare asks for one.
     A token made as the form opened is used once (tokens last five minutes); otherwise a fresh one.
     "" when the check could not run; the server then decides (production refuses). */
-async function turnstileToken(form) {
+export async function turnstileToken(form) {
   const ts = await turnstileApi();
   if (!ts) return "";
   const box = tsBox(form);
@@ -3901,6 +3910,17 @@ function boot() {
     if (t.closest("[data-dismiss-beta]")) {
       store.set("asnm.beta", 0);
       refreshChrome(true);
+      return;
+    }
+    const fbLink = t.closest("[data-feedback-link]");
+    if (fbLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      const from = here();
+      nav(
+        from && !from.startsWith("/beta-form")
+          ? `/beta-form?from=${encodeURIComponent(from)}`
+          : "/beta-form",
+      );
       return;
     }
     if (t.closest("[data-retry]")) {

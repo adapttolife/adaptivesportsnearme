@@ -1,0 +1,604 @@
+/* Beta feedback view (/beta-form). Scoped under .v-beta-form.
+   Uses theme tokens only so light and dark mode stay WCAG 2.2 AA compliant. */
+
+.v-beta-form .bf {
+  padding-top: 20px;
+}
+
+@media (min-width: 768px) {
+  .v-beta-form .bf {
+    padding-top: 32px;
+  }
+}
+
+.v-beta-form .bf-head {
+  max-width: 720px;
+}
+
+.v-beta-form .bf-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.v-beta-form .bf-ver {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sand);
+  border: 1px solid var(--line-strong);
+  color: var(--graphite);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.v-beta-form .bf-intro {
+  margin-top: 10px;
+  font-size: 17px;
+  color: var(--graphite);
+  max-width: 62ch;
+}
+
+.v-beta-form .bf-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.v-beta-form .bf-tab {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v-beta-form .bf-tab[aria-selected="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.v-beta-form .bf-grid {
+  margin-top: 24px;
+}
+
+.v-beta-form .bf-main {
+  min-width: 0;
+  max-width: 680px;
+}
+
+.v-beta-form .bf-side {
+  margin-top: 32px;
+  max-width: 680px;
+}
+
+@media (min-width: 1100px) {
+  .v-beta-form .bf-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 680px) minmax(260px, 320px);
+    gap: 44px;
+    align-items: start;
+  }
+  .v-beta-form .bf-side {
+    margin-top: 0;
+    position: sticky;
+    top: calc(var(--top-h, 0px) + 24px);
+  }
+}
+
+.v-beta-form .bf-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border-radius: var(--r);
+  background: var(--teal-soft);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+
+.v-beta-form .bf-context-text {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.v-beta-form .bf-context-clear {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.v-beta-form .bf-set {
+  border: 0;
+  min-width: 0;
+  background: var(--mist);
+  border-radius: var(--r-l);
+  padding: 20px 16px 22px;
+  margin: 0;
+}
+
+.v-beta-form .bf-set + .bf-set {
+  margin-top: 16px;
+}
+
+.v-beta-form .bf-set legend {
+  float: left;
+  width: 100%;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 14px;
+}
+
+.v-beta-form .bf-set legend + * {
+  clear: both;
+}
+
+.v-beta-form .bf-type-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 560px) {
+  .v-beta-form .bf-type-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.v-beta-form .bf-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--r);
+  border: 2px solid var(--line-input);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.v-beta-form .bf-choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.v-beta-form .bf-choice:has(input:checked) {
+  border-color: var(--ink);
+  background: var(--sand);
+}
+
+.v-beta-form .bf-choice:has(input:focus-visible) {
+  box-shadow: var(--focus);
+}
+
+.v-beta-form .bf-choice-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.v-beta-form .bf-choice-sub {
+  font-size: 14px;
+  color: var(--graphite);
+}
+
+.v-beta-form .bf-field {
+  margin-top: 14px;
+}
+
+.v-beta-form .bf-field:first-of-type {
+  margin-top: 0;
+}
+
+.v-beta-form .bf-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.v-beta-form .bf-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.v-beta-form .bf-hint {
+  font-size: 14px;
+  color: var(--graphite);
+  margin-top: 4px;
+}
+
+.v-beta-form .bf-input,
+.v-beta-form .bf-select,
+.v-beta-form .bf-textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--r);
+  border: 1.5px solid var(--line-input);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.v-beta-form .bf-textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.v-beta-form .bf-select {
+  appearance: none;
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 40px;
+}
+
+.v-beta-form .bf-two {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+@media (min-width: 560px) {
+  .v-beta-form .bf-two {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.v-beta-form .bf-two .bf-field {
+  margin-top: 0;
+}
+
+.v-beta-form .bf-sev-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v-beta-form .bf-sev {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-input);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v-beta-form .bf-sev input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.v-beta-form .bf-sev:has(input:checked) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.v-beta-form .bf-sev:has(input:focus-visible) {
+  box-shadow: var(--focus);
+}
+
+.v-beta-form .bf-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 16px;
+  border-radius: var(--r);
+  border: 2px dashed var(--line-input);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  cursor: pointer;
+}
+
+.v-beta-form .bf-drop input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.v-beta-form .bf-drop:focus-within {
+  box-shadow: var(--focus);
+}
+
+.v-beta-form .bf-drop-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.v-beta-form .bf-drop-sub {
+  font-size: 14px;
+  color: var(--graphite);
+}
+
+.v-beta-form .bf-previews {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.v-beta-form .bf-att {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border-radius: var(--r);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+}
+
+.v-beta-form .bf-att img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+}
+
+.v-beta-form .bf-att-meta {
+  min-width: 0;
+}
+
+.v-beta-form .bf-att-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v-beta-form .bf-att-cap {
+  width: 100%;
+  margin-top: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line-input);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.v-beta-form .bf-att-rm {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v-beta-form .bf-actions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.v-beta-form .bf-status-msg {
+  margin-top: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--graphite);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v-beta-form .bf-status-msg.is-err {
+  color: var(--error);
+}
+
+.v-beta-form .bf-done {
+  padding: 24px 20px;
+  border-radius: var(--r-l);
+  background: var(--mist);
+  border: 1px solid var(--line-strong);
+}
+
+.v-beta-form .bf-done h2 {
+  font-size: 22px;
+  color: var(--ink);
+}
+
+.v-beta-form .bf-ticket {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: var(--r-s);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.v-beta-form .bf-side-card {
+  padding: 20px;
+  border-radius: var(--r-l);
+  background: var(--mist);
+}
+
+.v-beta-form .bf-side-card h2 {
+  font-size: 18px;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.v-beta-form .bf-side-card p,
+.v-beta-form .bf-side-card li {
+  font-size: 15px;
+  color: var(--graphite);
+  line-height: 1.5;
+}
+
+.v-beta-form .bf-side-card ul {
+  list-style: disc;
+  margin: 10px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
+
+.v-beta-form .bf-board {
+  margin-top: 24px;
+  max-width: 860px;
+}
+
+.v-beta-form .bf-board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.v-beta-form .bf-chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v-beta-form .bf-chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.v-beta-form .bf-list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.v-beta-form .bf-item {
+  padding: 16px;
+  border-radius: var(--r);
+  background: var(--mist);
+  border: 1px solid var(--line);
+}
+
+.v-beta-form .bf-item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.v-beta-form .bf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+
+.v-beta-form .bf-badge--done {
+  background: var(--teal-soft);
+  color: var(--ink);
+}
+
+.v-beta-form .bf-badge--bug {
+  background: var(--orange-soft);
+  color: var(--ink);
+}
+
+.v-beta-form .bf-item-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.v-beta-form .bf-item-meta {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--graphite);
+}
+
+.v-beta-form .bf-empty {
+  padding: 24px 20px;
+  border-radius: var(--r-l);
+  background: var(--mist);
+  color: var(--graphite);
+  font-size: 16px;
+}
+
+.v-beta-form .bf-hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}

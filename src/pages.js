@@ -111,6 +111,7 @@ const REDIRECTS = [
   [/^\/directory\/events\/?$/, "/events"],
   [/^\/directory\/resources\/?$/, "/resources"],
   [/^\/directory(\/[a-z]+)?\/?$/, "/sports"],
+  [/^\/feedback\/?$/, "/beta-form"],
 ];
 
 // pattern, builder(match, env, url) -> { title, description, noindex?, status?, jsonld?, canonical?, image? }
@@ -288,6 +289,7 @@ const ROUTES = [
   ],
   [/^\/letter\/?$/, () => ({ ...PAGES.letter })],
   [/^\/build\/?$/, () => ({ ...PAGES.build })],
+  [/^\/beta-form\/?$/, () => ({ ...PAGES.betaForm, noindex: true })],
   [/^\/privacy\/?$/, () => ({ ...PAGES.privacy })],
   [/^\/terms\/?$/, () => ({ ...PAGES.terms })],
 ];
