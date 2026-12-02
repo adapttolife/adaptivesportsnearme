@@ -2,6 +2,7 @@
 	"name": "adaptivesportsnearme",
 	"compatibility_date": "2026-06-26",
 	"main": "src/index.js",
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"workers_dev": false,
 	"preview_urls": true,
 	"routes": [
@@ -60,6 +61,7 @@
 		"staging": {
 			"name": "adaptivesportsnearme",
 			"main": "src/staging.js",
+			"version_metadata": { "binding": "CF_VERSION_METADATA" },
 			"workers_dev": true,
 			"preview_urls": true,
 			"routes": [],

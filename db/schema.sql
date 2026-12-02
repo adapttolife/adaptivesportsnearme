@@ -458,7 +458,8 @@ CREATE TABLE IF NOT EXISTS beta_testers (
   phone TEXT,
   enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  last_seen_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS beta_login_tokens (
@@ -560,7 +561,17 @@ CREATE TABLE IF NOT EXISTS feedback_items (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   resolved_at TEXT,
-  closed_at TEXT
+  closed_at TEXT,
+  intent TEXT NOT NULL DEFAULT 'bug',
+  source TEXT,
+  context_json TEXT,
+  reporter_kind TEXT NOT NULL DEFAULT 'tester',
+  build_id TEXT,
+  is_public INTEGER NOT NULL DEFAULT 0,
+  public_title TEXT,
+  public_note TEXT,
+  planned_at TEXT,
+  vote_count INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS feedback_items_created_idx
@@ -588,3 +599,25 @@ CREATE TABLE IF NOT EXISTS feedback_attachments (
 
 CREATE INDEX IF NOT EXISTS feedback_attachments_bug_idx
   ON feedback_attachments (bug_id);
+
+CREATE INDEX IF NOT EXISTS feedback_items_public_idx
+  ON feedback_items (is_public, status, vote_count DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS feedback_votes (
+  item_id TEXT NOT NULL REFERENCES feedback_items(id) ON DELETE CASCADE,
+  voter_key TEXT NOT NULL,
+  voter_kind TEXT NOT NULL DEFAULT 'tester',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, voter_key)
+);
+
+CREATE TABLE IF NOT EXISTS feedback_watchers (
+  item_id TEXT NOT NULL REFERENCES feedback_items(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  verified_at TEXT,
+  token_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  notified_at TEXT,
+  unsubscribed_at TEXT,
+  PRIMARY KEY (item_id, email)
+);
