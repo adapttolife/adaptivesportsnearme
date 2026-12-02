@@ -10,6 +10,8 @@ import {
   createFeedbackItem,
   listPublicFeedback,
   updateFeedbackTriage,
+  emailFeedbackScreenshots,
+  parseFeedbackRequest,
 } from "../src/feedback.js";
 
 function makeDb() {
@@ -238,11 +240,31 @@ test("Worker /api/feedback handles multipart screenshots, rejects disguised file
 
     // Intake row and delivery claim were recorded in atl-intake
     const intakeRow = sqlite
-      .prepare("SELECT kind, email, summary FROM intake WHERE id = ?")
-      .get(okJson.id);
+      .prepare("SELECT id, kind, email, summary FROM intake WHERE kind = 'beta-feedback'")
+      .get();
     assert.equal(intakeRow?.kind, "beta-feedback");
     assert.equal(intakeRow?.email, "tester@example.org");
     assert.match(intakeRow?.summary || "", new RegExp(`^\\[${okJson.ticket_code}\\]`));
+
+    // Client-supplied sid is namespaced with beta-feedback: to avoid colliding with other intake rows
+    const sidFd = new FormData();
+    sidFd.append("item_type", "enhancement");
+    sidFd.append("title", "Namespaced sid check");
+    sidFd.append("description", "Verifying client sid prefixing in atl-intake.");
+    sidFd.append("sid", "11111111-2222-3333-4444-555555555555");
+    const sidRes = await worker.fetch(
+      new Request("https://staging.adaptivesportsnearme.com/api/feedback", {
+        method: "POST",
+        body: sidFd,
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(sidRes.status, 200);
+    const sidRow = sqlite
+      .prepare("SELECT id FROM intake WHERE id = ?")
+      .get("beta-feedback:11111111-2222-3333-4444-555555555555");
+    assert.equal(sidRow?.id, "beta-feedback:11111111-2222-3333-4444-555555555555");
 
     // GET /api/feedback returns the ticket without email PII
     const listRes = await worker.fetch(
@@ -252,8 +274,8 @@ test("Worker /api/feedback handles multipart screenshots, rejects disguised file
     );
     assert.equal(listRes.status, 200);
     const listJson = await listRes.json();
-    assert.equal(listJson.items.length, 1);
-    assert.equal(listJson.items[0].ticket_code, okJson.ticket_code);
+    assert.equal(listJson.items.length, 2);
+    assert.equal(listJson.items.some((i) => i.ticket_code === okJson.ticket_code), true);
     assert.equal(JSON.stringify(listJson).includes("tester@example.org"), false);
 
     // Unauthenticated admin triage is rejected with 401
@@ -270,4 +292,88 @@ test("Worker /api/feedback handles multipart screenshots, rejects disguised file
   } finally {
     sqlite.close();
   }
+});
+
+test("emailFeedbackScreenshots builds a valid Resend request with object tags and base64 attachments", async () => {
+  const sent = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ id: "re_test_123" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const env = {
+      ENV_NAME: "production",
+      MAIL_TRANSPORT: "resend",
+      RESEND_API_KEY: "re_test_key",
+      MAIL_FROM: "Adaptive Sports Near Me <hello@mail.adaptivesportsnearme.com>",
+      MAIL_FROM_DOMAINS: "mail.adaptivesportsnearme.com",
+    };
+    const ok = await emailFeedbackScreenshots(
+      env,
+      { id: "fb-1", ticket_code: "ASNM-TEST" },
+      {
+        item_type: "bug",
+        title: "Broken button",
+        component: "search",
+        severity: "high",
+        environment: "production",
+        release_version: APP_VERSION,
+        description: "Tap does not submit on iOS Safari.",
+        reported_by_email: "tester@example.org",
+        reported_by_name: "Casey",
+      },
+      [
+        {
+          file_name: "screen.png",
+          original_file_name: "screen.png",
+          file_type: "image/png",
+          description: "iOS screenshot",
+          bytes: PNG_BYTES,
+        },
+      ],
+    );
+    assert.equal(ok, true);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body.to[0], "hello@adapttolife.org");
+    assert.equal(sent[0].body.attachments.length, 1);
+    assert.equal(sent[0].body.attachments[0].filename, "screen.png");
+    assert.equal(sent[0].body.attachments[0].content_type, "image/png");
+    assert.ok(sent[0].body.attachments[0].content.length > 0);
+    assert.deepEqual(
+      sent[0].body.tags,
+      [
+        { name: "brand", value: "asnm" },
+        { name: "kind", value: "beta-feedback-attachments" },
+        { name: "env", value: "production" },
+      ],
+    );
+    assert.match(sent[0].body.text, /\n\nTap does not submit on iOS Safari\.\n\nAttached screenshots:/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("parseFeedbackRequest rejects oversized Content-Length before reading body", async () => {
+  const req = new Request("https://adaptivesportsnearme.com/api/feedback", {
+    method: "POST",
+    headers: {
+      "content-type": "multipart/form-data; boundary=abc",
+      "content-length": String(20 * 1024 * 1024),
+    },
+    body: "--abc--",
+  });
+  const parsed = await parseFeedbackRequest(req);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.status, 413);
+});
+
+test("beta-form.js uses CSP-safe data URLs and sanitizes ?from= paths", () => {
+  const src = readFileSync(new URL("../public/app/views/beta-form.js", import.meta.url), "utf8");
+  assert.equal(src.includes("URL.createObjectURL"), false);
+  assert.equal(src.includes("readAsDataURL"), true);
+  assert.equal(src.includes("function safeLocalPath"), true);
 });

@@ -102,9 +102,14 @@ function renderStatusList(items, filter = "all") {
     .join("")}</ul>`;
 }
 
+function safeLocalPath(raw) {
+  const s = String(raw || "").trim();
+  return s.startsWith("/") && !s.startsWith("//") ? s : "";
+}
+
 export async function render(ctx) {
   const q = ctx.query || {};
-  const fromPath = String(q.from || "").trim();
+  const fromPath = safeLocalPath(q.from);
   const listingId = String(q.listing || "").trim();
   const listingName = String(q.name || "").trim();
   const initialComp =
@@ -132,7 +137,7 @@ export async function render(ctx) {
         <span class="bf-ver" data-bf-version>v${A.esc(APP_VERSION)}</span>
       </div>
       <h1 tabindex="-1">Beta feedback</h1>
-      <p class="bf-intro">Spot a bug, a broken link, or an idea that would make Adaptive Sports Near Me easier to use? Send it here with a screenshot. Our team reviews every report and batches fixes for upcoming releases.</p>
+      <p class="bf-intro">Spot a bug, a broken link, or an idea that would make Adaptive Sports Near Me easier to use? Send it here with a screenshot. Our team reads incoming reports and batches fixes for upcoming releases.</p>
     </header>
 
     <div class="bf-tabs" role="tablist" aria-label="Feedback views">
@@ -265,7 +270,7 @@ export async function render(ctx) {
             <h2>What happens next</h2>
             <ul>
               <li>You get a ticket number right away (plus an email receipt if you include your email).</li>
-              <li>Our engineering team triages every bug and suggestion in one queue.</li>
+              <li>Our engineering team tracks bugs and suggestions in one queue.</li>
               <li>Check the <strong>Track status</strong> tab anytime to see what's open, in progress, or shipped.</li>
               <li>Need to fix a specific organization's phone, sports, or website? Use <strong>Something's wrong?</strong> on that listing.</li>
             </ul>
@@ -383,7 +388,7 @@ export function mount(root) {
     previewHost.innerHTML = attachments
       .map(
         (att, idx) => `<div class="bf-att" data-bf-att="${idx}">
-          <img src="${att.url}" alt="${A.esc(att.file.name)}">
+          ${att.url ? `<img src="${A.esc(att.url)}" alt="${A.esc(att.file.name)}">` : `<div class="bf-att-placeholder" aria-hidden="true"></div>`}
           <div class="bf-att-meta">
             <div class="bf-att-name">${A.esc(att.file.name)} (${Math.max(1, Math.round(att.file.size / 1024))} KB)</div>
             <input type="text" class="bf-att-cap" data-bf-cap="${idx}" value="${A.esc(att.caption)}" maxlength="240" aria-label="Caption for ${A.esc(att.file.name)}" placeholder="Optional note about this screenshot">
@@ -405,8 +410,7 @@ export function mount(root) {
       const rm = e.target.closest("[data-bf-rm]");
       if (!rm) return;
       const idx = Number(rm.dataset.bfRm);
-      const removed = attachments.splice(idx, 1)[0];
-      if (removed) URL.revokeObjectURL(removed.url);
+      attachments.splice(idx, 1);
       renderPreviews();
     });
   }
@@ -428,11 +432,21 @@ export function mount(root) {
           setStatus(`"${file.name}" is over 5 MB. Please choose a smaller screenshot.`, true);
           continue;
         }
-        attachments.push({
+        const entry = {
           file,
-          url: URL.createObjectURL(file),
+          url: "",
           caption: file.name,
-        });
+        };
+        attachments.push(entry);
+        // Use data: URL (allowed by CSP img-src 'self' data: https:) instead of blob:
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string" && reader.result.startsWith("data:image/")) {
+            entry.url = reader.result;
+            renderPreviews();
+          }
+        };
+        reader.readAsDataURL(file);
         setStatus("");
       }
       renderPreviews();
@@ -567,8 +581,7 @@ export function mount(root) {
       }
 
       const ticket = out.ticket_code || "Received";
-      const fromUrl = form.elements.page_url.value.trim();
-      for (const att of attachments) URL.revokeObjectURL(att.url);
+      const fromUrl = safeLocalPath(form.elements.page_url.value);
       attachments = [];
 
       form.outerHTML = `<div class="bf-done" role="status">
@@ -598,6 +611,6 @@ export function mount(root) {
   });
 
   return () => {
-    for (const att of attachments) URL.revokeObjectURL(att.url);
+    attachments = [];
   };
 }

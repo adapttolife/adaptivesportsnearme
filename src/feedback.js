@@ -36,6 +36,8 @@ export const COMPONENTS = new Set([
 
 export const MAX_ATTACHMENTS = 3;
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+export const MAX_TOTAL_ATTACHMENT_BYTES = 12 * 1024 * 1024;
+export const MAX_UPLOAD_BODY_BYTES = 16 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const LISTING_ID_RE = /^[a-z0-9-]{4,80}$/i;
 
@@ -124,6 +126,14 @@ export function makeTicketCode() {
  * Returns { ok: true, fields, files } or { ok: false, status, error }.
  */
 export async function parseFeedbackRequest(request) {
+  const rawLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(rawLength) && rawLength > MAX_UPLOAD_BODY_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: "Submission is too large. Please keep total screenshots under 12 MB.",
+    };
+  }
   const contentType = (request.headers.get("content-type") || "").toLowerCase();
   if (contentType.includes("multipart/form-data")) {
     let form;
@@ -152,6 +162,7 @@ export async function parseFeedbackRequest(request) {
       };
     }
     const files = [];
+    let totalBytes = 0;
     for (let i = 0; i < rawFiles.length; i++) {
       const f = rawFiles[i];
       if (f.size > MAX_ATTACHMENT_BYTES) {
@@ -159,6 +170,14 @@ export async function parseFeedbackRequest(request) {
           ok: false,
           status: 413,
           error: "Each screenshot must be 5 MB or smaller.",
+        };
+      }
+      totalBytes += f.size;
+      if (totalBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+        return {
+          ok: false,
+          status: 413,
+          error: "Total screenshots must be 12 MB or smaller.",
         };
       }
       const bytes = new Uint8Array(await f.arrayBuffer());
@@ -272,74 +291,82 @@ export function validateFeedbackInput(fields, { envName = "production", sessionE
   };
 }
 
-/** Save feedback item and attachment metadata in D1. */
+/** Save feedback item and attachment metadata in D1 atomically. */
 export async function createFeedbackItem(db, item, files = []) {
   const id = crypto.randomUUID();
   const ticketCode = makeTicketCode();
   const now = new Date().toISOString();
 
-  await db
-    .prepare(
-      `INSERT INTO feedback_items (
-        id, ticket_code, item_type, title, description, status, priority, severity,
-        reported_by_email, reported_by_name, component, environment,
-        page_url, listing_id, listing_name, browser_device,
-        reproduction_steps, expected_result, actual_result, video_url,
-        release_version, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      id,
-      ticketCode,
-      item.item_type,
-      item.title,
-      item.description,
-      item.status,
-      item.priority,
-      item.severity,
-      item.reported_by_email,
-      item.reported_by_name,
-      item.component,
-      item.environment,
-      item.page_url,
-      item.listing_id,
-      item.listing_name,
-      item.browser_device,
-      item.reproduction_steps,
-      item.expected_result,
-      item.actual_result,
-      item.video_url,
-      item.release_version,
-      now,
-      now,
-    )
-    .run();
+  const statements = [
+    db
+      .prepare(
+        `INSERT INTO feedback_items (
+          id, ticket_code, item_type, title, description, status, priority, severity,
+          reported_by_email, reported_by_name, component, environment,
+          page_url, listing_id, listing_name, browser_device,
+          reproduction_steps, expected_result, actual_result, video_url,
+          release_version, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        ticketCode,
+        item.item_type,
+        item.title,
+        item.description,
+        item.status,
+        item.priority,
+        item.severity,
+        item.reported_by_email,
+        item.reported_by_name,
+        item.component,
+        item.environment,
+        item.page_url,
+        item.listing_id,
+        item.listing_name,
+        item.browser_device,
+        item.reproduction_steps,
+        item.expected_result,
+        item.actual_result,
+        item.video_url,
+        item.release_version,
+        now,
+        now,
+      ),
+  ];
 
   const savedAttachments = [];
   for (const f of files) {
     const attachmentId = crypto.randomUUID();
-    await db
-      .prepare(
-        `INSERT INTO feedback_attachments (
-          attachment_id, bug_id, file_name, original_file_name, file_type,
-          file_size_bytes, storage_path, file_hash, description, uploaded_by, uploaded_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        attachmentId,
-        id,
-        f.file_name,
-        f.original_file_name,
-        f.file_type,
-        f.file_size_bytes,
-        null,
-        f.file_hash,
-        f.description || f.original_file_name,
-        item.reported_by_name || (item.reported_by_email ? "beta-tester" : null),
-        now,
-      )
-      .run();
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO feedback_attachments (
+            attachment_id, bug_id, file_name, original_file_name, file_type,
+            file_size_bytes, storage_path, file_hash, description, uploaded_by, uploaded_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          attachmentId,
+          id,
+          f.file_name,
+          f.original_file_name,
+          f.file_type,
+          f.file_size_bytes,
+          null,
+          f.file_hash,
+          f.description || f.original_file_name,
+          item.reported_by_name || (item.reported_by_email ? "beta-tester" : null),
+          now,
+        ),
+    );
     savedAttachments.push({ attachment_id: attachmentId, ...f });
+  }
+
+  if (typeof db.batch === "function") {
+    await db.batch(statements);
+  } else {
+    for (const stmt of statements) await stmt.run();
   }
 
   return {
@@ -469,16 +496,16 @@ export async function emailFeedbackScreenshots(env, record, item, attachments = 
     `Component: ${item.component}`,
     `Severity: ${item.severity}`,
     `Environment: ${item.environment} (${item.release_version})`,
-    item.listing_name ? `Listing: ${item.listing_name} (${item.listing_id || ""})` : "",
-    item.page_url ? `Page: ${item.page_url}` : "",
-    item.browser_device ? `Device: ${item.browser_device}` : "",
-    item.reported_by_email ? `Reporter: ${item.reported_by_name ? `${item.reported_by_name} ` : ""}<${item.reported_by_email}>` : "",
+    item.listing_name ? `Listing: ${item.listing_name} (${item.listing_id || ""})` : null,
+    item.page_url ? `Page: ${item.page_url}` : null,
+    item.browser_device ? `Device: ${item.browser_device}` : null,
+    item.reported_by_email ? `Reporter: ${item.reported_by_name ? `${item.reported_by_name} ` : ""}<${item.reported_by_email}>` : null,
     "",
     item.description,
     "",
     "Attached screenshots:",
     ...attachments.map((a, i) => `${i + 1}. ${a.original_file_name}${a.description && a.description !== a.original_file_name ? ` — ${a.description}` : ""}`),
-  ].filter((l) => l !== "");
+  ].filter((l) => l !== null);
 
   await sendMail(env, {
     from: intakeFrom(env),
@@ -492,10 +519,10 @@ export async function emailFeedbackScreenshots(env, record, item, attachments = 
       contentType: a.file_type,
     })),
     idempotencyKey: `feedback-att:${record.id}`,
-    tags: [
-      { name: "brand", value: "asnm" },
-      { name: "kind", value: "beta-feedback-attachments" },
-    ],
+    tags: {
+      brand: "asnm",
+      kind: "beta-feedback-attachments",
+    },
   });
   return true;
 }

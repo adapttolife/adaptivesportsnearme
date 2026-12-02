@@ -8,7 +8,7 @@ import {
   sendOrganizationLoginLink,
   sendProfileLoginLink,
 } from "./email.js";
-import { notifyIntake } from "./intake.js";
+import { intakeInbox, notifyIntake } from "./intake.js";
 import { handleUnsubscribe, setNewsletterTopic } from "./unsubscribe.js";
 import { handleResendEvents } from "./resend-events.js";
 import { mailAllowed } from "./mail-transport.js";
@@ -3816,7 +3816,11 @@ async function handleFeedbackSubmit(request, env, ctx) {
   let intakeId = null;
   if (env.INTAKE) {
     try {
-      const id = str(fields.sid).slice(0, 80) || record?.id || crypto.randomUUID();
+      const rawSid = str(fields.sid).slice(0, 64);
+      const safeSid = /^[a-z0-9-]{8,64}$/i.test(rawSid) ? rawSid : "";
+      const id = safeSid
+        ? `beta-feedback:${safeSid}`
+        : record?.id || `beta-feedback:${crypto.randomUUID()}`;
       const now = record?.created_at || new Date().toISOString();
       const summary = `[${ticketCode}] ${item.item_type === "bug" ? "Bug" : "Suggestion"}: ${item.title.slice(0, 120)}`.replace(/[\r\n]+/g, " ");
       const source = str(fields.source).slice(0, 80) || "asnm-beta-form";
@@ -3898,8 +3902,14 @@ async function handleFeedbackSubmit(request, env, ctx) {
       record || { id: intakeId || ticketCode, ticket_code: ticketCode },
       item,
       record?.attachments || files,
-    ).catch((err) => {
+    ).catch(async (err) => {
       console.error("feedback screenshot email failed:", err);
+      await recordSendFailure(
+        env,
+        "asnm-feedback-attachments",
+        intakeInbox(env),
+        err,
+      );
     });
     if (ctx?.waitUntil) ctx.waitUntil(attJob);
     else await attJob;

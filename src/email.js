@@ -162,7 +162,7 @@ export async function queueFormConfirmation(
               : kind === "event"
                 ? `Thank you for telling us about ${program}. A person will check it before it appears on Adaptive Sports Near Me. This receipt does not mean the event has been listed yet.`
                 : kind === "feedback"
-                  ? `Thank you for sending feedback (${program}) to Adaptive Sports Near Me. Our team reviews every report and batches fixes for upcoming releases. You can check status anytime at https://adaptivesportsnearme.com/beta-form.`
+                  ? `Thank you for sending feedback (${program}) to Adaptive Sports Near Me. Our team reads incoming reports and batches fixes for upcoming releases. You can check status anytime at https://adaptivesportsnearme.com/beta-form.`
                   : kind === "profile-created"
                     ? "Your Adaptive Sports Near Me profile has been created. You can use it on the device where you signed up to save programs and manage your preferences. This email is not a sign-in or recovery link."
                     : "Your Adaptive Sports Near Me profile changes have been saved. You can view your updated preferences on the device where you made the changes.";
