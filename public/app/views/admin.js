@@ -210,13 +210,19 @@ function login(message = "") {
     html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Use an Adaptive Sports Near Me email address. We’ll send a one-time sign-in link.</p></div><form class="adm-card adm-login" novalidate><div class="field"><label for="admin-email">Email address</label><input id="admin-email" name="email" type="email" autocomplete="email" required></div><p class="adm-status" role="status">${esc(message)}</p><button class="btn btn--ink" type="submit">Email me a sign-in link</button></form></section>`,
   };
 }
-function home(email, queueCount = 0, totals = {}) {
+/** The /admin home card label: "Feedback (3 new · 2 open · 9 total)". */
+export function feedbackHomeLabel(counts = null) {
+  if (!counts) return "Feedback";
+  const n = (k) => Number(counts[k]) || 0;
+  return `Feedback (${n("new")} new · ${n("open")} open · ${n("total")} total)`;
+}
+function home(email, queueCount = 0, totals = {}, feedbackCounts = null) {
   const queueLabel = `Submission queue${queueCount ? ` (${queueCount})` : ""}`;
   return {
     title: site(PAGES.admin.title),
     description: PAGES.admin.description,
     railActive: "",
-    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Signed in as ${esc(email)}.</p></div><div class="adm-grid"><a class="adm-kind long" href="/admin/queue"><span>${esc(queueLabel)}</span>${A.icon("arrow-right", 20)}</a>${KINDS.map((kind) => `<a class="adm-kind" href="/admin/${kind}"><span>${esc(`${LABEL[kind]} (${Number(totals[kind]) || 0})`)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}<a class="adm-kind long" href="/admin/beta-testers"><span>Beta testers</span>${A.icon("arrow-right", 20)}</a></div><div class="btns"><button class="adm-signout btn btn--line" type="button">Sign out</button></div></section>`,
+    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Signed in as ${esc(email)}.</p></div><div class="adm-grid"><a class="adm-kind long" href="/admin/queue"><span>${esc(queueLabel)}</span>${A.icon("arrow-right", 20)}</a>${KINDS.map((kind) => `<a class="adm-kind" href="/admin/${kind}"><span>${esc(`${LABEL[kind]} (${Number(totals[kind]) || 0})`)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}<a class="adm-kind long" href="/admin/feedback"><span>${esc(feedbackHomeLabel(feedbackCounts))}</span>${A.icon("arrow-right", 20)}</a><a class="adm-kind long" href="/admin/beta-testers"><span>Beta testers</span>${A.icon("arrow-right", 20)}</a></div><div class="btns"><button class="adm-signout btn btn--line" type="button">Sign out</button></div></section>`,
   };
 }
 function betaTesters(items) {
@@ -629,6 +635,404 @@ function queueItem(item) {
   };
 }
 
+/* ---------- Feedback triage (/admin/feedback): bugs, features and suggestions from the pop-up and /beta-form.
+   Reporter text, emails and context are team only; the public board shows only the moderated public title and note. */
+const FB_INTENTS = [
+  ["all", "All"],
+  ["bug", "Bug"],
+  ["feature", "Feature"],
+  ["suggestion", "Suggestion"],
+];
+const FB_STATUSES = [
+  ["new", "New"],
+  ["open", "Open"],
+  ["in_progress", "In progress"],
+  ["complete", "Complete"],
+  ["closed", "Closed"],
+  ["wont_fix", "Won't fix"],
+];
+const FB_SEVERITIES = [
+  ["critical", "Critical"],
+  ["high", "High"],
+  ["medium", "Medium"],
+  ["low", "Low"],
+];
+const FB_AUDIENCES = [
+  ["all", "All"],
+  ["tester", "Tester"],
+  ["public", "Public"],
+  ["admin", "Admin"],
+];
+const FB_VISIBILITY = [
+  ["all", "All"],
+  ["published", "Published"],
+  ["unpublished", "Unpublished"],
+];
+const FB_SOURCES = {
+  popup: "Pop-up",
+  map: "Map",
+  listing: "Listing",
+  "zero-results": "Zero results",
+  error: "Error",
+  form: "Form",
+};
+const FB_DEVICE = {
+  vw: "Viewport width",
+  vh: "Viewport height",
+  dpr: "Pixel ratio",
+  scheme: "Color scheme",
+  themeSet: "Theme chosen",
+  reducedMotion: "Reduced motion",
+  contrast: "Contrast",
+  forcedColors: "Forced colors",
+  pointer: "Pointer",
+  hover: "Hover",
+  orientation: "Orientation",
+  lang: "Language",
+  os: "System",
+  browser: "Browser",
+  online: "Online",
+};
+const pick = (list, v) => (list.some(([k]) => k === v) ? v : "all");
+const labelOf = (list, v) => (list.find(([k]) => k === v) || [, title(String(v || ""))])[1];
+const fbCode = (item) => item.ticket_code || item.id;
+const fbWhen = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? String(iso)
+    : d.toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+};
+const fbBytes = (n) => {
+  const b = Number(n) || 0;
+  return b >= 1024 * 1024
+    ? `${(b / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(b / 1024))} KB`;
+};
+/** Only https links reach an href: reporter video links and the ClickUp link. */
+export function safeLink(value) {
+  try {
+    const u = new URL(String(value || ""));
+    return u.protocol === "https:" ? u.toString() : "";
+  } catch {
+    return "";
+  }
+}
+/** ClickUp task link for a stored id (the server returns clickup_url; this mirrors its rule). */
+export function clickupLink(item = {}) {
+  const fromServer = safeLink(item.clickup_url);
+  if (fromServer && /^https:\/\/app\.clickup\.com\/t\//.test(fromServer))
+    return fromServer;
+  const id = String(item.clickup_task_id || "").replace(/^#/, "");
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/.test(id)
+    ? `https://app.clickup.com/t/${encodeURIComponent(id)}`
+    : "";
+}
+
+/** The filters from a query string ("?intent=bug&status=new&audience=tester&visibility=published"). */
+export function feedbackFilters(search = "") {
+  const q = new URLSearchParams(search);
+  return {
+    intent: pick(FB_INTENTS, q.get("intent")),
+    status: pick([["all"], ...FB_STATUSES], q.get("status")),
+    audience: pick(FB_AUDIENCES, q.get("audience") || q.get("reporter_kind")),
+    visibility: pick(FB_VISIBILITY, q.get("visibility")),
+  };
+}
+/** The page's own query (shareable) and the API's query for the same filters. */
+export function feedbackQuery(filters, forApi = false) {
+  const q = new URLSearchParams();
+  if (filters.intent !== "all") q.set("intent", filters.intent);
+  if (filters.status !== "all") q.set("status", filters.status);
+  if (filters.audience !== "all")
+    q.set(forApi ? "reporter_kind" : "audience", filters.audience);
+  if (filters.visibility !== "all")
+    forApi
+      ? q.set("published", filters.visibility === "published" ? "1" : "0")
+      : q.set("visibility", filters.visibility);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+const badge = (cls, text) =>
+  `<span class="adm-badge adm-badge--${esc(cls)}">${esc(text)}</span>`;
+/** Intent, status, severity, reporter and published badges for one item. */
+export function feedbackBadges(item = {}) {
+  const intent = item.intent || (item.item_type === "bug" ? "bug" : "suggestion");
+  const kind = item.reporter_kind || "tester";
+  return [
+    badge(`intent-${intent}`, labelOf(FB_INTENTS, intent)),
+    badge(`status-${item.status || "new"}`, labelOf(FB_STATUSES, item.status || "new")),
+    badge(`sev-${item.severity || "medium"}`, `${labelOf(FB_SEVERITIES, item.severity || "medium")} severity`),
+    badge(`who-${kind}`, labelOf(FB_AUDIENCES, kind)),
+    item.planned_at ? badge("planned", "Planned") : "",
+    Number(item.is_public) ? badge("public", "Published") : "",
+  ].join("");
+}
+function feedbackCard(item) {
+  const meta = [
+    FB_SOURCES[item.source] || "",
+    fbWhen(item.created_at),
+    item.reported_by_name || item.reported_by_email || "",
+    Number(item.attachment_count) ? `${Number(item.attachment_count)} screenshot${Number(item.attachment_count) === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  return `<a class="adm-fb" href="/admin/feedback/${esc(encodeURIComponent(fbCode(item)))}" data-fb-id="${esc(item.id)}"><span class="adm-fb-top"><b class="adm-fb-code">${esc(item.ticket_code || "")}</b><span class="adm-badges">${feedbackBadges(item)}</span></span><span class="adm-fb-title">${esc(item.title || "(no title)")}</span>${Number(item.is_public) && item.public_title ? `<small class="adm-fb-pub">Public: ${esc(item.public_title)}</small>` : ""}<small>${esc(meta.join(" · "))}</small></a>`;
+}
+export function feedbackItems(items = []) {
+  return items.length
+    ? items.map(feedbackCard).join("")
+    : `<p class="adm-fb-empty">No feedback matches these filters.</p>`;
+}
+const fbSelect = (name, label, list, current) =>
+  `<div class="field"><label for="fb-${name}">${esc(label)}</label><select id="fb-${name}" name="${name}">${list.map(([v, t]) => `<option value="${esc(v)}"${v === current ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></div>`;
+export function feedbackSummary(counts = {}, shown = null) {
+  const n = (k) => Number(counts[k]) || 0;
+  const parts = [`${n("total")} total`, `${n("new")} new`, `${n("open")} open`, `${n("in_progress")} in progress`, `${n("published")} published`];
+  return `${shown == null ? "" : `Showing ${shown}. `}${parts.join(" · ")}.`;
+}
+function feedbackList(items, counts, filters) {
+  return {
+    title: site("Feedback · Admin"),
+    description: PAGES.admin.description,
+    railActive: "",
+    html: `<section class="adm adm-fbpage"><a class="adm-back" href="/admin">${A.icon("arrow-left", 20)}<span>Admin dashboard</span></a><div class="adm-head"><h1 tabindex="-1">Feedback</h1><p data-fb-summary>${esc(feedbackSummary(counts, items.length))}</p></div><form class="adm-card adm-fb-filters" data-fb-filters novalidate>${fbSelect("intent", "Intent", FB_INTENTS, filters.intent)}${fbSelect("status", "Status", [["all", "All"], ...FB_STATUSES], filters.status)}${fbSelect("audience", "Audience", FB_AUDIENCES, filters.audience)}${fbSelect("visibility", "Visibility", FB_VISIBILITY, filters.visibility)}<p class="adm-status" role="status" data-fb-filter-status></p></form><div class="adm-list adm-fb-list" data-fb-list aria-live="polite">${feedbackItems(items)}</div></section>`,
+  };
+}
+
+/** Parse context_json without trusting it: null when it is missing or broken. */
+export function parseContext(raw) {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw;
+  try {
+    const v = JSON.parse(String(raw || ""));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+const ctxTimeText = (t) => {
+  if (t == null || t === "") return "";
+  const d = new Date(typeof t === "number" ? t : String(t));
+  return Number.isNaN(d.getTime())
+    ? String(t)
+    : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
+};
+const ctxRows = (pairs) =>
+  pairs.length
+    ? `<dl class="adm-details adm-ctx-dl">${pairs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
+    : "";
+/** The context viewer: route and query, device, breadcrumbs in order, recent errors, failed API calls, raw JSON. */
+export function contextViewer(raw) {
+  const ctx = parseContext(raw);
+  if (!ctx)
+    return `<details class="adm-card adm-ctx"><summary>Context</summary><p class="adm-act-none">${raw ? "The context could not be read." : "No context was sent with this report."}</p></details>`;
+  const sections = [];
+  const route = ctx.route && typeof ctx.route === "object" ? ctx.route : null;
+  if (route) {
+    const query =
+      route.query && typeof route.query === "object"
+        ? Object.entries(route.query).map(([k, v]) => [`Query: ${k}`, Array.isArray(v) ? v.join(", ") : String(v)])
+        : [];
+    sections.push(
+      `<h3>Route</h3>${ctxRows([
+        ...(route.path ? [["Path", route.path]] : []),
+        ...(route.view ? [["View", route.view]] : []),
+        ...(route.tpl ? [["Template", route.tpl]] : []),
+        ...query,
+      ])}`,
+    );
+  }
+  if (ctx.listing && typeof ctx.listing === "object")
+    sections.push(
+      `<h3>Listing</h3>${ctxRows([
+        ...(ctx.listing.name ? [["Name", ctx.listing.name]] : []),
+        ...(ctx.listing.id ? [["ID", ctx.listing.id]] : []),
+      ])}`,
+    );
+  if (ctx.device && typeof ctx.device === "object") {
+    const rows = Object.entries(ctx.device).map(([k, v]) => [
+      FB_DEVICE[k] || title(k),
+      typeof v === "boolean" ? (v ? "Yes" : "No") : String(v),
+    ]);
+    sections.push(`<h3>Device</h3>${ctxRows(rows)}`);
+  }
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+  const crumbs = list(ctx.crumbs);
+  if (crumbs.length)
+    sections.push(
+      `<h3>Breadcrumbs</h3><ol class="adm-timeline adm-ctx-crumbs">${crumbs.map((c) => `<li class="adm-act"><p class="adm-act-top">${c.t != null ? `<time>${esc(ctxTimeText(c.t))}</time>` : ""}<b>${esc(c.k)}</b></p>${c.v != null ? `<p class="adm-act-sum">${esc(c.v)}</p>` : ""}</li>`).join("")}</ol>`,
+    );
+  const errors = list(ctx.errors);
+  if (errors.length)
+    sections.push(
+      `<h3>Recent errors</h3><ul class="adm-bullets adm-ctx-errors">${errors.map((e) => `<li>${e.t != null ? `<time>${esc(ctxTimeText(e.t))}</time> ` : ""}<code>${esc(e.msg)}</code>${e.src ? `<small> ${esc(e.src)}${e.line != null ? `:${esc(e.line)}${e.col != null ? `:${esc(e.col)}` : ""}` : ""}</small>` : ""}</li>`).join("")}</ul>`,
+    );
+  const apiCalls = list(ctx.api);
+  if (apiCalls.length)
+    sections.push(
+      `<h3>Failed API calls</h3><ul class="adm-bullets adm-ctx-api">${apiCalls.map((a) => `<li>${a.t != null ? `<time>${esc(ctxTimeText(a.t))}</time> ` : ""}<code>${esc(a.path)}</code> <b>${esc(a.status ?? "")}</b>${a.ms != null ? `<small> ${esc(a.ms)} ms</small>` : ""}</li>`).join("")}</ul>`,
+    );
+  return `<details class="adm-card adm-ctx"><summary>Context</summary>${sections.join("") || `<p class="adm-act-none">Nothing in the context to show.</p>`}<details class="adm-ctx-raw"><summary>Raw JSON</summary><pre><code>${esc(JSON.stringify(ctx, null, 2))}</code></pre></details></details>`;
+}
+
+const textBlock = (label, value) =>
+  value ? `<dt class="adm-wide">${esc(label)}</dt><dd class="adm-wide adm-fb-text">${esc(value)}</dd>` : "";
+function feedbackHeader(item) {
+  return `<div class="adm-head" data-fb-head><p class="eyebrow">${esc(item.ticket_code || "")}</p><h1 tabindex="-1">${esc(item.title || "(no title)")}</h1><p class="adm-badges">${feedbackBadges(item)}</p><p>Updated ${esc(fbWhen(item.updated_at))}${item.vote_count ? ` · ${Number(item.vote_count)} vote${Number(item.vote_count) === 1 ? "" : "s"}` : ""}</p></div>`;
+}
+/** Everything about the report (admin only: includes the reporter's name and email). */
+export function feedbackReport(item) {
+  const video = safeLink(item.video_url);
+  const listing = item.listing_id
+    ? `<a href="/organizations/${esc(encodeURIComponent(item.listing_id))}" target="_blank" rel="noopener">${esc(item.listing_name || item.listing_id)}</a>`
+    : "";
+  const reporter = [item.reported_by_name, item.reported_by_email].filter(Boolean);
+  const attachments = Array.isArray(item.attachments) ? item.attachments : [];
+  const files = attachments.length
+    ? `<ul class="adm-bullets">${attachments.map((a) => `<li>${esc(a.original_file_name || a.file_name)} <small>${esc([a.file_type, fbBytes(a.file_size_bytes), fbWhen(a.uploaded_at)].filter(Boolean).join(" · "))}</small></li>`).join("")}</ul><small>Screenshots are emailed to the intake inbox, not stored here.</small>`
+    : "";
+  return `<div class="adm-card adm-fb-report"><dl class="adm-details">${[
+    ["Reporter", reporter.join(" · ") || "Anonymous"],
+    ["Source", FB_SOURCES[item.source] || item.source || "Form"],
+    ["Component", title(String(item.component || "other"))],
+    ["Build", item.build_id || item.release_version || ""],
+    ["Environment", item.environment || ""],
+    ["Device", item.browser_device || ""],
+    ["Created", fbWhen(item.created_at)],
+    ["Updated", fbWhen(item.updated_at)],
+  ]
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
+    .join("")}${item.page_url ? `<dt>Page</dt><dd><code>${esc(item.page_url)}</code></dd>` : ""}${listing ? `<dt>Listing</dt><dd>${listing}</dd>` : ""}<dt>Screenshots</dt><dd>${Number(item.attachment_count) || attachments.length || "None"}${files}</dd>${textBlock("Title", item.title)}${textBlock("Description", item.description)}${textBlock("Steps to reproduce", item.reproduction_steps)}${textBlock("Expected", item.expected_result)}${textBlock("What happened", item.actual_result)}${video ? `<dt>Video</dt><dd><a href="${esc(video)}" target="_blank" rel="noopener noreferrer">${esc(video)}</a></dd>` : item.video_url ? `<dt>Video</dt><dd>Link hidden (not https)</dd>` : ""}</dl></div>`;
+}
+const fbOptions = (list, current) =>
+  list.map(([v, t]) => `<option value="${esc(v)}"${v === current ? " selected" : ""}>${esc(t)}</option>`).join("");
+const fbClickup = (item) => {
+  const link = clickupLink(item);
+  return link
+    ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${A.icon("external-link", 16)}<span>Open in ClickUp</span></a>`
+    : "";
+};
+/** Triage and publish form (PATCH /api/admin-data/feedback/:id). */
+export function triageForm(item) {
+  const toggle = (name, label, on) =>
+    `<label class="adm-toggle"><span>${esc(label)}</span><input name="${name}" type="checkbox" role="switch" value="1"${on ? " checked" : ""}><span class="dl-switch" aria-hidden="true"></span></label>`;
+  return `<form class="adm-card adm-fb-triage" data-fb-triage data-id="${esc(item.id)}" novalidate><h2>Triage</h2><div class="adm-fb-row"><div class="field"><label for="fb-t-status">Status</label><select id="fb-t-status" name="status">${fbOptions(FB_STATUSES, item.status || "new")}</select></div><div class="field"><label for="fb-t-severity">Severity</label><select id="fb-t-severity" name="severity">${fbOptions(FB_SEVERITIES, item.severity || "medium")}</select></div></div>${toggle("planned", "Planned", !!item.planned_at)}<h2>Public board</h2><p class="adm-act-lead">Only the public title and note are shown to the community. Reporter text, names and emails never are.</p>${toggle("is_public", "Publish to public board", Number(item.is_public) === 1)}<div class="field"><label for="fb-t-ptitle">Public title</label><input id="fb-t-ptitle" name="public_title" maxlength="140" value="${esc(item.public_title || "")}" aria-describedby="fb-t-ptitle-err"><p class="adm-field-error" id="fb-t-ptitle-err" data-fb-title-error hidden>Add a public title before publishing this item.</p></div><div class="field"><label for="fb-t-pnote">Public note</label><textarea id="fb-t-pnote" name="public_note" rows="3" maxlength="1000">${esc(item.public_note || "")}</textarea></div><div class="adm-fb-row"><div class="field"><label for="fb-t-fix">Fix version</label><input id="fb-t-fix" name="fix_version" maxlength="60" value="${esc(item.fix_version || "")}"></div><div class="field"><label for="fb-t-clickup">ClickUp task ID</label><input id="fb-t-clickup" name="clickup_task_id" maxlength="200" value="${esc(item.clickup_task_id || "")}" aria-describedby="fb-t-clickup-link"><p class="adm-fb-clickup" id="fb-t-clickup-link" data-fb-clickup>${fbClickup(item)}</p></div></div><h2>Internal</h2><div class="field"><label for="fb-t-root">Root cause</label><textarea id="fb-t-root" name="root_cause" rows="3" maxlength="2000">${esc(item.root_cause || "")}</textarea></div><div class="field"><label for="fb-t-res">Resolution</label><textarea id="fb-t-res" name="resolution" rows="3" maxlength="2000">${esc(item.resolution || "")}</textarea></div><p class="adm-status" role="status" data-fb-save-status></p><div class="adm-actions"><button class="btn btn--ink" type="submit">Save triage</button></div></form>`;
+}
+let fbListSearch = "";
+function feedbackDetail(item) {
+  return {
+    title: site(`${item.ticket_code || "Feedback"} · Admin`),
+    description: PAGES.admin.description,
+    railActive: "",
+    html: `<section class="adm adm-fbpage"><a class="adm-back" href="/admin/feedback${esc(fbListSearch)}">${A.icon("arrow-left", 20)}<span>Feedback</span></a>${feedbackHeader(item)}${feedbackReport(item)}${contextViewer(item.context_json)}${triageForm(item)}</section>`,
+  };
+}
+/** The triage form's body: every field, checkboxes as true or false. */
+export function triagePayload(form) {
+  const v = (name) => String(form.elements[name]?.value ?? "");
+  return {
+    status: v("status"),
+    severity: v("severity"),
+    planned: !!form.elements.planned?.checked,
+    is_public: !!form.elements.is_public?.checked,
+    public_title: v("public_title").trim(),
+    public_note: v("public_note"),
+    fix_version: v("fix_version"),
+    clickup_task_id: v("clickup_task_id").trim(),
+    root_cause: v("root_cause"),
+    resolution: v("resolution"),
+  };
+}
+function mountFeedback(root) {
+  const offs = [];
+  const filters = root.querySelector("[data-fb-filters]");
+  if (filters) {
+    let seq = 0;
+    const change = async () => {
+      const f = feedbackFilters(new URLSearchParams(new FormData(filters)).toString());
+      const status = filters.querySelector("[data-fb-filter-status]");
+      const n = ++seq;
+      status.textContent = "Loading…";
+      const { result, body } = await api(`/api/admin-data/feedback${feedbackQuery(f, true)}`).catch(() => ({ result: {}, body: {} }));
+      if (n !== seq) return;
+      if (!result.ok || !body.ok) {
+        status.textContent = body.error || "We couldn't load feedback.";
+        return;
+      }
+      fbListSearch = feedbackQuery(f);
+      history.replaceState(history.state, "", `/admin/feedback${fbListSearch}`);
+      root.querySelector("[data-fb-list]").innerHTML = feedbackItems(body.items || []);
+      root.querySelector("[data-fb-summary]").textContent = feedbackSummary(body.counts, (body.items || []).length);
+      status.textContent = "";
+    };
+    const submit = (event) => event.preventDefault();
+    filters.addEventListener("change", change);
+    filters.addEventListener("submit", submit);
+    offs.push(() => {
+      filters.removeEventListener("change", change);
+      filters.removeEventListener("submit", submit);
+    });
+  }
+  const form = root.querySelector("[data-fb-triage]");
+  if (form) {
+    const titleError = form.querySelector("[data-fb-title-error]");
+    const titleInput = form.elements.public_title;
+    const showTitleError = (on) => {
+      titleError.hidden = !on;
+      if (on) titleInput.setAttribute("aria-invalid", "true");
+      else titleInput.removeAttribute("aria-invalid");
+    };
+    const submit = async (event) => {
+      event.preventDefault();
+      const status = form.querySelector("[data-fb-save-status]");
+      const data = triagePayload(form);
+      if (data.is_public && !data.public_title) {
+        showTitleError(true);
+        status.textContent = "Add a public title before publishing this item.";
+        titleInput.focus();
+        return;
+      }
+      showTitleError(false);
+      status.textContent = "Saving triage…";
+      const { result, body } = await api(`/api/admin-data/feedback/${encodeURIComponent(form.dataset.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }).catch(() => ({ result: {}, body: {} }));
+      if (!result.ok || !body.ok) {
+        if (body.code === "public-title-required") {
+          showTitleError(true);
+          titleInput.focus();
+        }
+        status.textContent = body.error || "We couldn't save this triage.";
+        return;
+      }
+      const item = body.item;
+      const head = root.querySelector("[data-fb-head]");
+      if (head) head.outerHTML = feedbackHeader(item);
+      form.querySelector("[data-fb-clickup]").innerHTML = fbClickup(item);
+      form.elements.clickup_task_id.value = item.clickup_task_id || "";
+      form.elements.public_title.value = item.public_title || "";
+      form.elements.planned.checked = !!item.planned_at;
+      form.elements.is_public.checked = Number(item.is_public) === 1;
+      status.textContent = "Triage saved.";
+    };
+    const clear = () => titleError.hidden || showTitleError(false);
+    form.addEventListener("submit", submit);
+    titleInput.addEventListener("input", clear);
+    offs.push(() => {
+      form.removeEventListener("submit", submit);
+      titleInput.removeEventListener("input", clear);
+    });
+  }
+  return () => offs.forEach((off) => off());
+}
+
 export async function render(ctx) {
   const path = location.pathname.replace(/\/+$/, "");
   const session = await api("/api/admin-auth/session");
@@ -639,11 +1043,30 @@ export async function render(ctx) {
       ? betaTesters(result.body.items || [])
       : home(session.body.email);
   }
+  if (path === "/admin/feedback") {
+    const filters = feedbackFilters(location.search);
+    fbListSearch = feedbackQuery(filters);
+    const result = await api(`/api/admin-data/feedback${feedbackQuery(filters, true)}`);
+    return result.result.ok
+      ? feedbackList(result.body.items || [], result.body.counts || {}, filters)
+      : home(session.body.email);
+  }
+  const fbItem = path.match(/^\/admin\/feedback\/([A-Za-z0-9-]{4,80})$/);
+  if (fbItem) {
+    const result = await api(`/api/admin-data/feedback/${encodeURIComponent(fbItem[1])}`);
+    if (result.result.ok && result.body.item) return feedbackDetail(result.body.item);
+    const back = await api(`/api/admin-data/feedback${feedbackQuery(feedbackFilters(fbListSearch), true)}`);
+    return back.result.ok
+      ? feedbackList(back.body.items || [], back.body.counts || {}, feedbackFilters(fbListSearch))
+      : home(session.body.email);
+  }
   if (path === "/admin") {
     const results = await Promise.all([
       api("/api/admin-data/queue"),
       ...KINDS.map((kind) => api(`/api/admin-data/${kind}?limit=1`)),
+      api("/api/admin-data/feedback?summary=1"),
     ]);
+    const fbSummary = results[KINDS.length + 1];
     const queueCount = results[0].result.ok
       ? (results[0].body.items || []).length
       : 0;
@@ -653,7 +1076,12 @@ export async function render(ctx) {
         results[index + 1].result.ok ? results[index + 1].body.total : 0,
       ]),
     );
-    return home(session.body.email, queueCount, totals);
+    return home(
+      session.body.email,
+      queueCount,
+      totals,
+      fbSummary.result.ok ? fbSummary.body.counts || null : null,
+    );
   }
   const queued = path.match(/^\/admin\/queue(?:\/(\d+))?$/);
   if (queued) {
@@ -933,6 +1361,7 @@ function mountBlogTools(root) {
   };
 }
 export function mount(root) {
+  const offFeedback = mountFeedback(root);
   const offBeta = mountBetaTesters(root);
   const offBlog = mountBlogTools(root);
   const offSearch = mountListSearch(root);
@@ -984,6 +1413,7 @@ export function mount(root) {
     };
     loginForm.addEventListener("submit", submit);
     return () => {
+      offFeedback();
       offBeta();
       offBlog();
       offSearch();
@@ -1026,6 +1456,7 @@ export function mount(root) {
     };
     form.addEventListener("submit", submit);
     return () => {
+      offFeedback();
       offBeta();
       offBlog();
       offSearch();
@@ -1036,6 +1467,7 @@ export function mount(root) {
     };
   }
   return () => {
+    offFeedback();
     offBeta();
     offBlog();
     offSearch();

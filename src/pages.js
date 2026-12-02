@@ -266,7 +266,7 @@ const ROUTES = [
     () => ({ ...PAGES.manage, noindex: true }),
   ],
   [
-    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?\/?$/i,
+    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/feedback(?:\/[A-Za-z0-9-]{4,80})?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?\/?$/i,
     () => ({ ...PAGES.admin, noindex: true }),
   ],
   [/^\/account\/?$/, () => ({ ...PAGES.account, noindex: true })],
@@ -382,7 +382,7 @@ const VIEWS = [
   ],
   [/^\/resources\/veteran-owned-businesses$/, "vob"],
   [
-    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?$/i,
+    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/feedback(?:\/[A-Za-z0-9-]{4,80})?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?$/i,
     "admin",
   ],
   [/^\/account$/, "account"],
