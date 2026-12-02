@@ -65,6 +65,13 @@ test("staging versions target the same Worker with isolated databases and no cro
   }
   assert.equal(gateConfig.vars.UMAMI_HOST, undefined);
   assert.equal(gateConfig.vars.MAIL_ALLOW, undefined);
+  // Community feedback "Me too" votes have their own per-IP limiter in every config.
+  for (const config of [app, app.env.staging, preview, gateConfig, load("wrangler.dev.json")]) {
+    assert.deepEqual(
+      config.ratelimits.find((r) => r.name === "VOTE_LIMITER"),
+      { name: "VOTE_LIMITER", namespace_id: "1002", simple: { limit: 20, period: 60 } },
+    );
+  }
   // F-017: the maintenance lanes fetch website URLs from anonymous drafts.
   // Their crons stay off until the lanes fetch only reviewed or claimed orgs.
   assert.deepEqual(app.triggers.crons, []);

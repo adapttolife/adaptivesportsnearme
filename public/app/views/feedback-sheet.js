@@ -38,12 +38,14 @@ export const COPY = {
     heading: "Beta feedback",
     intro: "Thanks for testing. Your note goes straight to the team.",
     reply: "We reply to the email you used to sign in to the beta.",
+    ship: "We'll use the email you signed in to the beta with.",
     done: "It's in the beta queue. We read every report.",
   },
   public: {
     heading: "Send feedback",
     intro: "Tell us what's not working, or what would help.",
     reply: "Add your email if you'd like a reply. We never show it publicly.",
+    ship: "Add your email above. We'll send a quick link to confirm it first.",
     done: "We read every report.",
   },
 };
@@ -187,9 +189,10 @@ export function sheetHtml({ copy, intent, component, prelaunch, ctxItems, draft 
         `<label class="fb-sev"><input type="radio" name="severity" value="${v}"${v === "medium" ? " checked" : ""}><span>${v[0].toUpperCase() + v.slice(1)}</span></label>`,
     )
     .join("");
-  const reply = prelaunch
+  const reply = (prelaunch
     ? `<p class="fb-note">${A.esc(copy.reply)}</p>`
-    : `<p class="fb-note">${A.esc(copy.reply)}</p><div class="fb-field"><label for="fb-email">Email (optional)</label><input id="fb-email" name="email" type="email" autocomplete="email" maxlength="200" inputmode="email"></div>`;
+    : `<p class="fb-note">${A.esc(copy.reply)}</p><div class="fb-field"><label for="fb-email">Email (optional)</label><input id="fb-email" name="email" type="email" autocomplete="email" maxlength="200" inputmode="email"></div>`) +
+    `<label class="fb-check"><input type="checkbox" name="notify_on_ship" value="1"><span>Email me when this ships</span></label><p class="fb-hint">${A.esc(copy.ship)}</p>`;
   return `<form class="fb-form" data-fb-form novalidate>
 <div class="fb-head"><h2 id="fb-h">${A.esc(copy.heading)}</h2><button type="button" class="iconbtn fb-x" data-fb-close aria-label="Close">${A.icon("x", 24)}</button></div>
 <div class="fb-body">
@@ -215,8 +218,15 @@ export function sheetHtml({ copy, intent, component, prelaunch, ctxItems, draft 
 </form>`;
 }
 
-export function doneHtml({ code, copy }) {
-  return `<div class="fb-done"><div class="fb-head fb-head--done"><button type="button" class="iconbtn fb-x" data-fb-close aria-label="Close">${A.icon("x", 24)}</button></div><div class="fb-body"><h2 id="fb-h" tabindex="-1">Thanks — ${A.esc(code)}</h2><p class="fb-receipt">We got your report. Your ticket number is <b>${A.esc(code)}</b>. ${A.esc(copy.done)}</p><p><a class="tlink" href="/beta-form?tab=status">See every report on the status board${A.icon("arrow-right", 18)}</a></p></div><div class="fb-foot"><div class="fb-send"><button type="button" class="btn btn--ink" data-fb-close>Close</button></div></div></div>`;
+export const WATCH_WORDS = {
+  verified: "We'll email you when it ships.",
+  pending: "Check your email to confirm you'd like to hear when it ships.",
+  capped: "We couldn't send another confirmation email today. Follow it on its status page instead.",
+};
+export function doneHtml({ code, copy, watching = "" }) {
+  const track = /^ASNM-[A-Z0-9]{4,10}$/.test(code) ? `/feedback/${code}` : "/feedback";
+  const watch = WATCH_WORDS[watching] ? ` ${WATCH_WORDS[watching]}` : "";
+  return `<div class="fb-done"><div class="fb-head fb-head--done"><button type="button" class="iconbtn fb-x" data-fb-close aria-label="Close">${A.icon("x", 24)}</button></div><div class="fb-body"><h2 id="fb-h" tabindex="-1">Thanks — ${A.esc(code)}</h2><p class="fb-receipt">We got your report. Your ticket number is <b>${A.esc(code)}</b>. ${A.esc(copy.done)}${A.esc(watch)}</p><p><a class="tlink" href="${A.esc(track)}">Track status${A.icon("arrow-right", 18)}</a></p><p><a class="tlink" href="/feedback?tab=board">See the Community board${A.icon("arrow-right", 18)}</a></p></div><div class="fb-foot"><div class="fb-send"><button type="button" class="btn btn--ink" data-fb-close>Close</button></div></div></div>`;
 }
 
 /* ---------------- mount ---------------- */
@@ -415,6 +425,13 @@ export function mount(el, { door = {}, ctx = {}, config = {}, view = "" } = {}) 
       A.showFieldError(form.elements.email, "Enter a valid email address, or leave it blank.");
       first = first || form.elements.email;
     }
+    const notify = !!(form.elements.notify_on_ship && form.elements.notify_on_ship.checked);
+    if (notify && !prelaunch && !email && form.elements.email) {
+      const details = form.elements.email.closest("details");
+      if (details) details.open = true;
+      A.showFieldError(form.elements.email, "Add your email so we can tell you when it ships.");
+      first = first || form.elements.email;
+    }
     if (first) {
       first.focus();
       return;
@@ -441,6 +458,7 @@ export function mount(el, { door = {}, ctx = {}, config = {}, view = "" } = {}) 
         if (steps && steps.value.trim()) fd.append("reproduction_steps", steps.value.trim());
       }
       if (!prelaunch && email) fd.append("email", email);
+      if (notify) fd.append("notify_on_ship", "1");
       const path = (ctx.route && ctx.route.path) || location.pathname;
       fd.append("page_url", path);
       const listing = door.listingId
@@ -485,7 +503,7 @@ export function mount(el, { door = {}, ctx = {}, config = {}, view = "" } = {}) 
       shots = [];
       A.trackEvent("fb_submit", { source: door.source || "popup", intent: i });
       const code = out.ticket_code || "received";
-      el.innerHTML = doneHtml({ code, copy });
+      el.innerHTML = doneHtml({ code, copy, watching: out.watching || "" });
       const h = el.querySelector("#fb-h");
       if (h) h.focus();
     } catch (err) {

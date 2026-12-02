@@ -364,7 +364,7 @@ export function initAnalytics(cfg) {
   ANALYTICS = true;
   return true;
 }
-const EVENT_NAMES = new Set(["fb_open", "fb_submit", "search_zero", "outbound_click", "map_open"]);
+const EVENT_NAMES = new Set(["fb_open", "fb_submit", "fb_vote", "search_zero", "outbound_click", "map_open"]);
 /** A named event with short, non-personal values. Never throws, never blocks. */
 export function trackEvent(name, data) {
   try {
