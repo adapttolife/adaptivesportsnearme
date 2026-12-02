@@ -114,7 +114,7 @@ async function sha256Hex(bytes) {
 
 export function makeTicketCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = new Uint8Array(4);
+  const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   let suffix = "";
   for (const b of bytes) suffix += alphabet[b % alphabet.length];
@@ -292,93 +292,110 @@ export function validateFeedbackInput(fields, { envName = "production", sessionE
 }
 
 /** Save feedback item and attachment metadata in D1 atomically. */
-export async function createFeedbackItem(db, item, files = []) {
+function isTicketCodeCollision(err) {
+  const msg = String(err?.message || err || "");
+  return /UNIQUE constraint failed/i.test(msg) && /ticket_code/i.test(msg);
+}
+
+export async function createFeedbackItem(db, item, files = [], { codeGenerator = makeTicketCode } = {}) {
   const id = crypto.randomUUID();
-  const ticketCode = makeTicketCode();
   const now = new Date().toISOString();
+  const maxAttempts = 5;
 
-  const statements = [
-    db
-      .prepare(
-        `INSERT INTO feedback_items (
-          id, ticket_code, item_type, title, description, status, priority, severity,
-          reported_by_email, reported_by_name, component, environment,
-          page_url, listing_id, listing_name, browser_device,
-          reproduction_steps, expected_result, actual_result, video_url,
-          release_version, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        id,
-        ticketCode,
-        item.item_type,
-        item.title,
-        item.description,
-        item.status,
-        item.priority,
-        item.severity,
-        item.reported_by_email,
-        item.reported_by_name,
-        item.component,
-        item.environment,
-        item.page_url,
-        item.listing_id,
-        item.listing_name,
-        item.browser_device,
-        item.reproduction_steps,
-        item.expected_result,
-        item.actual_result,
-        item.video_url,
-        item.release_version,
-        now,
-        now,
-      ),
-  ];
-
-  const savedAttachments = [];
-  for (const f of files) {
-    const attachmentId = crypto.randomUUID();
-    statements.push(
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const ticketCode = codeGenerator();
+    const statements = [
       db
         .prepare(
-          `INSERT INTO feedback_attachments (
-            attachment_id, bug_id, file_name, original_file_name, file_type,
-            file_size_bytes, storage_path, file_hash, description, uploaded_by, uploaded_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO feedback_items (
+            id, ticket_code, item_type, title, description, status, priority, severity,
+            reported_by_email, reported_by_name, component, environment,
+            page_url, listing_id, listing_name, browser_device,
+            reproduction_steps, expected_result, actual_result, video_url,
+            release_version, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
-          attachmentId,
           id,
-          f.file_name,
-          f.original_file_name,
-          f.file_type,
-          f.file_size_bytes,
-          null,
-          f.file_hash,
-          f.description || f.original_file_name,
-          item.reported_by_name || (item.reported_by_email ? "beta-tester" : null),
+          ticketCode,
+          item.item_type,
+          item.title,
+          item.description,
+          item.status,
+          item.priority,
+          item.severity,
+          item.reported_by_email,
+          item.reported_by_name,
+          item.component,
+          item.environment,
+          item.page_url,
+          item.listing_id,
+          item.listing_name,
+          item.browser_device,
+          item.reproduction_steps,
+          item.expected_result,
+          item.actual_result,
+          item.video_url,
+          item.release_version,
+          now,
           now,
         ),
-    );
-    savedAttachments.push({ attachment_id: attachmentId, ...f });
+    ];
+
+    const savedAttachments = [];
+    for (const f of files) {
+      const attachmentId = crypto.randomUUID();
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO feedback_attachments (
+              attachment_id, bug_id, file_name, original_file_name, file_type,
+              file_size_bytes, storage_path, file_hash, description, uploaded_by, uploaded_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            attachmentId,
+            id,
+            f.file_name,
+            f.original_file_name,
+            f.file_type,
+            f.file_size_bytes,
+            null,
+            f.file_hash,
+            f.description || f.original_file_name,
+            item.reported_by_name || (item.reported_by_email ? "beta-tester" : null),
+            now,
+          ),
+      );
+      savedAttachments.push({ attachment_id: attachmentId, ...f });
+    }
+
+    try {
+      if (typeof db.batch === "function") {
+        await db.batch(statements);
+      } else {
+        for (const stmt of statements) await stmt.run();
+      }
+      return {
+        id,
+        ticket_code: ticketCode,
+        created_at: now,
+        attachments: savedAttachments,
+      };
+    } catch (err) {
+      if (attempt < maxAttempts && isTicketCodeCollision(err)) {
+        continue;
+      }
+      throw err;
+    }
   }
 
-  if (typeof db.batch === "function") {
-    await db.batch(statements);
-  } else {
-    for (const stmt of statements) await stmt.run();
-  }
-
-  return {
-    id,
-    ticket_code: ticketCode,
-    created_at: now,
-    attachments: savedAttachments,
-  };
+  throw new Error("Could not generate a unique feedback ticket code.");
 }
 
 /**
- * Tester-visible status list: NEVER returns emails, assignee, root_cause, or resolution.
+ * Tester-visible status list: NEVER returns emails, assignee, root_cause, resolution,
+ * or unmoderated reporter free text (title, listing_name).
  */
 export async function listPublicFeedback(db, { limit = 50, type = "", status = "" } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
@@ -398,11 +415,9 @@ export async function listPublicFeedback(db, { limit = 50, type = "", status = "
       `SELECT
          f.ticket_code,
          f.item_type,
-         f.title,
          f.component,
          f.status,
          f.severity,
-         f.listing_name,
          f.release_version,
          f.fix_version,
          f.created_at,

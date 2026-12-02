@@ -125,9 +125,10 @@ test("D1 create, public status list (zero PII), and admin triage lifecycle", asy
         bytes: PNG_BYTES,
       },
     ]);
-    assert.match(created.ticket_code, /^ASNM-[A-Z0-9]{4}$/);
+    assert.match(created.ticket_code, /^ASNM-[A-Z0-9]{6}$/);
 
-    // Public list must never leak email, root_cause, assigned_to, or resolution
+    // Public list must never leak email, root_cause, assigned_to, resolution,
+    // or unmoderated reporter free text (title, listing_name)
     const pub = await listPublicFeedback(db);
     assert.equal(pub.length, 1);
     assert.equal(pub[0].ticket_code, created.ticket_code);
@@ -136,6 +137,8 @@ test("D1 create, public status list (zero PII), and admin triage lifecycle", asy
     assert.equal("assigned_to" in pub[0], false);
     assert.equal("root_cause" in pub[0], false);
     assert.equal("resolution" in pub[0], false);
+    assert.equal("title" in pub[0], false);
+    assert.equal("listing_name" in pub[0], false);
 
     // Admin triage marks complete and stamps resolved_at + fix_version
     const triaged = await updateFeedbackTriage(db, created.id, {
@@ -236,7 +239,7 @@ test("Worker /api/feedback handles multipart screenshots, rejects disguised file
     const okJson = await okRes.json();
     assert.equal(okJson.ok, true);
     assert.equal(okJson.attachments, 1);
-    assert.match(okJson.ticket_code, /^ASNM-[A-Z0-9]{4}$/);
+    assert.match(okJson.ticket_code, /^ASNM-[A-Z0-9]{6}$/);
 
     // Intake row and delivery claim were recorded in atl-intake
     const intakeRow = sqlite
@@ -277,6 +280,7 @@ test("Worker /api/feedback handles multipart screenshots, rejects disguised file
     assert.equal(listJson.items.length, 2);
     assert.equal(listJson.items.some((i) => i.ticket_code === okJson.ticket_code), true);
     assert.equal(JSON.stringify(listJson).includes("tester@example.org"), false);
+    assert.equal(JSON.stringify(listJson).includes("Button overlaps on iPhone"), false);
 
     // Unauthenticated admin triage is rejected with 401
     const unauth = await worker.fetch(
@@ -369,6 +373,36 @@ test("parseFeedbackRequest rejects oversized Content-Length before reading body"
   const parsed = await parseFeedbackRequest(req);
   assert.equal(parsed.ok, false);
   assert.equal(parsed.status, 413);
+});
+
+test("createFeedbackItem retries cleanly on ticket_code UNIQUE collision", async () => {
+  const { sqlite, db } = makeDb();
+  try {
+    const v1 = validateFeedbackInput({
+      item_type: "bug",
+      title: "First report",
+      description: "First report body text.",
+    });
+    const v2 = validateFeedbackInput({
+      item_type: "bug",
+      title: "Second report",
+      description: "Second report body text.",
+    });
+    const first = await createFeedbackItem(db, v1.value, [], {
+      codeGenerator: () => "ASNM-DUP111",
+    });
+    assert.equal(first.ticket_code, "ASNM-DUP111");
+
+    const codes = ["ASNM-DUP111", "ASNM-DUP111", "ASNM-UNIQ99"];
+    let idx = 0;
+    const second = await createFeedbackItem(db, v2.value, [], {
+      codeGenerator: () => codes[idx++],
+    });
+    assert.equal(second.ticket_code, "ASNM-UNIQ99");
+    assert.equal(idx, 3);
+  } finally {
+    sqlite.close();
+  }
 });
 
 test("beta-form.js uses CSP-safe data URLs and sanitizes ?from= paths", () => {

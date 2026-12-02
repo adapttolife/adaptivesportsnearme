@@ -81,8 +81,6 @@ function renderStatusList(items, filter = "all") {
       const comp = COMP_LABELS[item.component] || item.component || "General";
       const date = item.created_at ? A.shortDate(item.created_at) : "";
       const metaParts = [
-        comp,
-        item.listing_name ? `Listing: ${item.listing_name}` : "",
         item.fix_version ? `Fixed in ${item.fix_version}` : "",
         item.attachment_count
           ? `${item.attachment_count} screenshot${item.attachment_count === 1 ? "" : "s"}`
@@ -95,7 +93,7 @@ function renderStatusList(items, filter = "all") {
           <span class="${typeCls}">${A.esc(typeLabel)}</span>
           <span class="${statusBadgeClass(item.status)}">${A.esc(stLabel)}</span>
         </div>
-        <div class="bf-item-title">${A.esc(item.title || "")}</div>
+        <div class="bf-item-title">${A.esc(`${typeLabel} · ${comp}`)}</div>
         <div class="bf-item-meta">${A.esc(metaParts.join(" · "))}</div>
       </li>`;
     })
