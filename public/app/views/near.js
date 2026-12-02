@@ -270,7 +270,7 @@ export async function render(ctx) {
         },
         { label: "Tell us about one", href: "/add/program" },
       ],
-    })}</div>`;
+    })}<p class="fb-door-line">${A.feedbackDoor("Tell us what you were looking for", { source: "zero-results", intent: "feature", component: "search", cls: "tlink", attrs: "data-search-zero" })}</p></div>`;
   } else if (!total) {
     const what = s ? sportLow : "programs";
     const actions = [];
@@ -296,7 +296,7 @@ export async function render(ctx) {
       title: `No ${what} near ${city} yet`,
       body: "Know one? Tell us and we'll check it.",
       actions,
-    })}</div>${maybe}`;
+    })}<p class="fb-door-line">${A.feedbackDoor("Tell us what you were looking for", { source: "zero-results", intent: "feature", component: "search", cls: "tlink", attrs: "data-search-zero" })}</p></div>${maybe}`;
     const out = A.nearestOutside(where, pool);
     if (out.length) {
       empty += `<section class="nr-group nr-outside" aria-labelledby="nr-out">${groupHead({ id: "nr-out", title: `Nearest ${s ? sportLow : "programs"} outside ${ST}`, sub: "Nearest states first. An organization with no single city counts from the middle of its state, so it shows no miles." })}${out

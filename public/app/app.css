@@ -565,7 +565,8 @@ body.has-sticky #main {
   display: block;
 }
 
-@media (min-width: 480px) {
+/* One line from 520px: between 430 and 519 the two-line wordmark leaves room for Search, Feedback and Add. */
+@media (min-width: 520px) {
   .hd-word > span {
     display: inline;
   }
@@ -588,6 +589,29 @@ body.has-sticky #main {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
+  flex: none;
+}
+
+/* Feedback: one tap from every page (it opens the feedback sheet over the page). An icon on
+   phones and tablets; from 768px it shows its name, like Add. */
+.hd-fb > span {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .hd-fb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    padding: 0 12px 0 10px;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .hd-fb > span {
+    display: inline;
+  }
 }
 
 @media (min-width: 1100px) {
@@ -597,7 +621,8 @@ body.has-sticky #main {
   }
 }
 
-/* Narrow phones: "Add" keeps its name for screen readers and shows the icon; under 360 the logo stands alone. */
+/* Narrow phones: "Add" keeps its name for screen readers and shows the icon; under 430 the logo stands alone,
+   so the wordmark is never clipped and Search, Feedback and Add keep their full size. */
 @media (max-width: 389px) {
   .hd-add {
     width: 44px;
@@ -615,10 +640,16 @@ body.has-sticky #main {
   }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 429px) {
   .hd-word {
     display: none;
   }
+}
+
+/* Small doors that open the feedback sheet from a page: the load error, a search with no results. */
+.nf-report,
+.fb-door-line {
+  margin-top: 16px;
 }
 
 /* ================= 4.4 Drawer and rail ================= */

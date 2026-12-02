@@ -39,6 +39,9 @@ test("staging versions target the same Worker with isolated databases and no cro
       PRELAUNCH: "false",
       MAIL_ALLOW:
         "hello@adapttolife.org,@adaptivesportsnearme.com,@adapttolife.org,@faisaln.com",
+      // Page counts are production's alone: staging never counts into production's Umami.
+      UMAMI_HOST: "",
+      UMAMI_WEBSITE_ID: "",
     });
     assert.equal(target.main, "src/staging.js");
   }
@@ -53,6 +56,14 @@ test("staging versions target the same Worker with isolated databases and no cro
   assert.equal(preview.vars.MAIL_TRANSPORT, "resend");
   assert.equal(gateConfig.vars.MAIL_TRANSPORT, "resend");
   assert.equal(app.vars.MAIL_ALLOW, undefined);
+  // First-party Umami (src/analytics-proxy.js): production names it, every other config leaves it empty.
+  assert.equal(app.vars.UMAMI_HOST, "https://analytics.adaptivesportsnearme.com");
+  assert.equal(app.vars.UMAMI_WEBSITE_ID, "f8135ae5-03e3-439a-82d7-17799fb09dab");
+  for (const config of [app.env.staging, preview, load("wrangler.dev.json")]) {
+    assert.equal(config.vars.UMAMI_HOST, "");
+    assert.equal(config.vars.UMAMI_WEBSITE_ID, "");
+  }
+  assert.equal(gateConfig.vars.UMAMI_HOST, undefined);
   assert.equal(gateConfig.vars.MAIL_ALLOW, undefined);
   // F-017: the maintenance lanes fetch website URLs from anonymous drafts.
   // Their crons stay off until the lanes fetch only reviewed or claimed orgs.

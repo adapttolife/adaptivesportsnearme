@@ -11,7 +11,7 @@ const az = (list) =>
 const draw = (items) =>
   items.length
     ? `<div class="rows">${items.map((item) => A.programRow(item)).join("")}</div>`
-    : `<p>No organizations match that search.</p>`;
+    : `<p>No organizations match that search.</p><p class="fb-door-line">${A.feedbackDoor("Tell us what you were looking for", { source: "zero-results", intent: "feature", component: "search", cls: "tlink" })}</p>`;
 export async function render(ctx) {
   const D = ctx.data || (await A.loadData());
   const orgs = az(D.orgs || D.items);
