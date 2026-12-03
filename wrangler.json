@@ -2,6 +2,7 @@
 	"name": "adaptivesportsnearme",
 	"compatibility_date": "2026-06-26",
 	"main": "src/index.js",
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"workers_dev": false,
 	"preview_urls": true,
 	"routes": [
@@ -30,7 +31,9 @@
 		"RESEND_TOPIC_ID": "9310c098-509b-49f6-b019-426e6ab5fd11",
 		"GMAIL_FROM": "hello@adaptivesportsnearme.com",
 		"REQUIRE_FORM_LIMITER": "true",
-		"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a"
+		"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a",
+		"UMAMI_HOST": "https://analytics.adaptivesportsnearme.com",
+		"UMAMI_WEBSITE_ID": "f8135ae5-03e3-439a-82d7-17799fb09dab"
 	},
 	"d1_databases": [
 		{
@@ -60,6 +63,7 @@
 		"staging": {
 			"name": "adaptivesportsnearme",
 			"main": "src/staging.js",
+			"version_metadata": { "binding": "CF_VERSION_METADATA" },
 			"workers_dev": true,
 			"preview_urls": true,
 			"routes": [],
@@ -80,7 +84,9 @@
 				"MAIL_ALLOW": "hello@adapttolife.org,@adaptivesportsnearme.com,@adapttolife.org,@faisaln.com",
 				"GMAIL_FROM": "hello@adaptivesportsnearme.com",
 				"REQUIRE_FORM_LIMITER": "true",
-				"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a"
+				"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a",
+				"UMAMI_HOST": "",
+				"UMAMI_WEBSITE_ID": ""
 			},
 			"d1_databases": [
 				{
@@ -113,6 +119,14 @@
 						"limit": 6,
 						"period": 60
 					}
+				},
+				{
+					"name": "VOTE_LIMITER",
+					"namespace_id": "1002",
+					"simple": {
+						"limit": 20,
+						"period": 60
+					}
 				}
 			]
 		}
@@ -124,6 +138,14 @@
 			"namespace_id": "1001",
 			"simple": {
 				"limit": 6,
+				"period": 60
+			}
+		},
+		{
+			"name": "VOTE_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 20,
 				"period": 60
 			}
 		}

@@ -87,6 +87,20 @@ export const PAGES = {
     title: "Suggest a fix",
     description: "Tell us what to fix on a listing. A person reads every note.",
   },
+  betaForm: {
+    title: "Beta feedback",
+    description:
+      "Report a bug or share a suggestion for Adaptive Sports Near Me. Screenshots welcome.",
+  },
+  feedback: {
+    title: "Community feedback",
+    description:
+      "Help build Adaptive Sports Near Me: see what people asked for, say Me too, and send your own bug report or idea.",
+  },
+  feedbackTicket: {
+    title: "Feedback status",
+    description: "Where one bug report or idea stands, from submitted to shipped.",
+  },
   help: {
     title: "Help build this",
     description:

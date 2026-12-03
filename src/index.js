@@ -8,7 +8,7 @@ import {
   sendOrganizationLoginLink,
   sendProfileLoginLink,
 } from "./email.js";
-import { notifyIntake } from "./intake.js";
+import { intakeInbox, notifyIntake } from "./intake.js";
 import { handleUnsubscribe, setNewsletterTopic } from "./unsubscribe.js";
 import { handleResendEvents } from "./resend-events.js";
 import { mailAllowed } from "./mail-transport.js";
@@ -23,7 +23,12 @@ import { renderBetaLandingHtml } from "./beta-landing.js";
 //   POST /api/resend-events    -> Resend delivery webhook (Svix signed)
 //   POST /api/submit-program   -> shared intake (hello@ notice) + D1 submissions (new program or a fix to a listing)
 //   POST /api/submit-event     -> the same path for a suggested event
-//   GET  /api/config           -> env name + prelaunch flag (front-end gate)
+//   GET  /api/config           -> env name + prelaunch flag (front-end gate), umami_website_id in production
+//   GET  /api/feedback, /api/feedback/:code -> community board (published items only) and one ticket's status
+//   POST /api/feedback/:code/vote  -> "Me too" (session email, or a Turnstile-minted signed cookie; VOTE_LIMITER)
+//   POST /api/feedback/:code/watch -> "Email me when this ships" (session email, or double opt-in)
+//   GET|POST /api/feedback/watch/confirm|unsubscribe -> signed watcher links (src/feedback-community.js)
+//   GET  /a/script.js, POST /a/api/send -> first-party Umami proxy (src/analytics-proxy.js); 204 when off
 //   GET  /api/listings         -> cached slim snapshot the site's lists and maps load first
 //   GET  /api/directory        -> cached full public snapshot for client filters/maps
 //   GET  /api/programs         -> directory list (sport/state/q + zip/city/lat-lng nearby, paged)
@@ -155,8 +160,10 @@ import {
   readBetaSession,
   serializeBetaCookie,
   setBetaTester,
+  touchBetaTesterLastSeen,
 } from "./beta-access.js";
 import { featureAvailable } from "./feature-access.js";
+import { handleAnalytics, umamiWebsiteId } from "./analytics-proxy.js";
 import { maintenanceModeEnabled } from "./maintenance-mode.js";
 import {
   loginConfirmationHtml,
@@ -164,6 +171,35 @@ import {
   readLoginNonce,
   serializeLoginNonce,
 } from "./login-confirmation.js";
+import {
+  APP_VERSION,
+  adminFeedbackCounts,
+  createFeedbackItem,
+  emailFeedbackScreenshots,
+  getAdminFeedback,
+  getPublicFeedbackByCode,
+  listAdminFeedback,
+  listPublicFeedback,
+  parseFeedbackRequest,
+  resolveBuildId,
+  updateFeedbackTriage,
+  validateFeedbackInput,
+} from "./feedback.js";
+import {
+  addFeedbackWatcher,
+  castFeedbackVote,
+  feedbackOrigin,
+  feedbackSigningSecret,
+  findFeedbackItem,
+  handleFeedbackWatchLink,
+  isSchemaGap,
+  mintVoterCookie,
+  notifyFeedbackWatchers,
+  readVoterCookie,
+  sendWatchConfirmation,
+  serializeVoterCookie,
+  voterKey,
+} from "./feedback-community.js";
 
 const API_CACHE = "public, max-age=300, stale-while-revalidate=600";
 const FEED_CACHE = "public, max-age=300";
@@ -225,12 +261,19 @@ const application = {
       return handleUnsubscribe(request, env, url);
     if (url.pathname === "/api/resend-events")
       return handleResendEvents(request, env);
+    // "Email me when this ships" links work whatever the site is doing, like /unsubscribe.
+    const watchLink = url.pathname.match(/^\/api\/feedback\/watch\/(confirm|unsubscribe)$/);
+    if (watchLink) return handleFeedbackWatchLink(request, env, url, watchLink[1]);
 
     const maintenanceGate = await maintenanceGateResponse(request, env, url);
     if (maintenanceGate) return maintenanceGate;
 
-    const betaGate = await prelaunchGate(request, env, url);
+    const betaGate = await prelaunchGate(request, env, url, ctx);
     if (betaGate) return betaGate;
+
+    // First-party page counts. After the beta gate, so during the beta only testers count.
+    const analytics = handleAnalytics(request, env, url);
+    if (analytics) return analytics;
 
     const organizationFeatureGate = await organizationFeatureGateResponse(
       request,
@@ -301,6 +344,49 @@ const application = {
         event: url.pathname === "/api/submit-event",
         organization: url.pathname === "/api/submit-organization",
       });
+    }
+    if (url.pathname === "/api/feedback") {
+      if (request.method === "GET") return handleFeedbackList(env, url);
+      if (request.method === "POST") {
+        const limited = await formLimited(
+          request,
+          env,
+          "Feedback submissions are temporarily unavailable.",
+        );
+        if (limited) return limited;
+        return handleFeedbackSubmit(request, env, ctx);
+      }
+      return json({ ok: false, error: "Method not allowed" }, 405);
+    }
+    const feedbackAction = url.pathname.match(
+      /^\/api\/feedback\/([A-Za-z0-9-]{4,20})\/(vote|watch)$/,
+    );
+    if (feedbackAction) {
+      if (request.method !== "POST")
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      if (feedbackAction[2] === "vote") {
+        const limited = await formLimited(
+          request,
+          env,
+          "Voting is temporarily unavailable.",
+          env.VOTE_LIMITER,
+        );
+        if (limited) return limited;
+        return handleFeedbackVote(request, env, feedbackAction[1]);
+      }
+      const limited = await formLimited(
+        request,
+        env,
+        "Email updates are temporarily unavailable.",
+      );
+      if (limited) return limited;
+      return handleFeedbackWatch(request, env, ctx, url, feedbackAction[1]);
+    }
+    const feedbackTicket = url.pathname.match(/^\/api\/feedback\/([A-Za-z0-9-]{4,20})$/);
+    if (feedbackTicket) {
+      if (request.method !== "GET")
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      return handleFeedbackTicket(env, feedbackTicket[1]);
     }
     if (url.pathname === "/api/profile") {
       if (request.method === "POST")
@@ -438,6 +524,11 @@ const application = {
       /^\/api\/admin-data\/queue(?:\/(\d+))?$/i,
     );
     if (adminQueue) return handleAdminQueue(request, env, adminQueue[1]);
+    const adminFeedback = url.pathname.match(
+      /^\/api\/admin-data\/feedback(?:\/([a-z0-9-]{4,80}))?$/i,
+    );
+    if (adminFeedback)
+      return handleAdminFeedback(request, env, adminFeedback[1], ctx);
     const managedOrganization = url.pathname.match(
       /^\/api\/organizations\/([0-9a-f-]{36})\/manage$/i,
     );
@@ -490,8 +581,13 @@ const application = {
       return json({
         ok: true,
         env: env.ENV_NAME || "production",
+        version: APP_VERSION,
+        build: resolveBuildId(env),
         prelaunch: isPrelaunchGateEnabled(env),
         dataApi: !!env.DB,
+        ...(umamiWebsiteId(env, url)
+          ? { umami_website_id: umamiWebsiteId(env, url) }
+          : {}),
       });
     }
     if (env.DB && request.method === "GET") {
@@ -2905,7 +3001,7 @@ export function isPrelaunchGateEnabled(env, now = Date.now()) {
   return !isDecemberFirstPublicAccess(now);
 }
 
-async function prelaunchGate(request, env, url) {
+async function prelaunchGate(request, env, url, ctx) {
   if (!isPrelaunchGateEnabled(env)) return null;
   const path = url.pathname;
   const admin =
@@ -2914,15 +3010,27 @@ async function prelaunchGate(request, env, url) {
     path.startsWith("/api/admin-") ||
     path.startsWith("/api/admin-data/");
   const beta = path.startsWith("/api/beta-auth/");
+  // Page counts (/a/script.js, /a/api/send) are not an asset: only signed-in testers count.
+  const analytics = path.startsWith("/a/");
   const asset =
-    /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?|map)$/i.test(path) ||
-    path.startsWith("/app/") ||
-    path.startsWith("/assets/");
+    !analytics &&
+    (/\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?|map)$/i.test(path) ||
+      path.startsWith("/app/") ||
+      path.startsWith("/assets/"));
   if (admin || beta || asset) return null;
   const session = betaAuthReady(env)
     ? await readBetaSession(request, env.DB, betaAuthSecret(env))
     : null;
-  if (session) return null;
+  if (session) {
+    // At most one write per tester per UTC day, off the request path.
+    if (ctx?.waitUntil) ctx.waitUntil(touchBetaTesterLastSeen(env.DB, session.email));
+    return null;
+  }
+  if (analytics)
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store" },
+    });
   if (path.startsWith("/api/"))
     return json(
       { ok: false, error: "Beta access is required." },
@@ -3609,10 +3717,10 @@ async function handleAdminQueue(request, env, id) {
 // ---- helpers ----------------------------------------------------------------
 // One per-IP limiter for every public form. Fails closed: a limiter error, or
 // a missing limiter where one is required, refuses the submission.
-async function formLimited(request, env, unavailable) {
-  if (env.FORM_LIMITER) {
+async function formLimited(request, env, unavailable, limiter = env.FORM_LIMITER) {
+  if (limiter) {
     try {
-      const { success } = await env.FORM_LIMITER.limit({
+      const { success } = await limiter.limit({
         key: request.headers.get("CF-Connecting-IP") || "unknown",
       });
       if (!success)
@@ -3684,4 +3792,530 @@ async function verifyTurnstile(env, token, ip) {
 
 function str(v) {
   return (typeof v === "string" ? v : "").trim().slice(0, 5000);
+}
+
+// ---- Beta feedback (/beta-form, /api/feedback) ---------------------------------
+async function handleFeedbackList(env, url) {
+  if (!env.DB) {
+    return json({ ok: true, version: APP_VERSION, items: [] }, 200, "no-store");
+  }
+  try {
+    const items = await listPublicFeedback(env.DB, {
+      limit: url.searchParams.get("limit") || 50,
+      type: url.searchParams.get("type") || "",
+      intent: url.searchParams.get("intent") || "",
+      status: url.searchParams.get("status") || "",
+    });
+    return json({ ok: true, version: APP_VERSION, items }, 200, "no-store");
+  } catch (err) {
+    // Graceful empty list before migration 0029 is applied
+    if (/no such table/i.test(String(err && err.message))) {
+      return json({ ok: true, version: APP_VERSION, items: [] }, 200, "no-store");
+    }
+    console.error("feedback list failed:", err);
+    return json(
+      { ok: false, error: "Could not load feedback status right now." },
+      500,
+      "no-store",
+    );
+  }
+}
+
+async function handleFeedbackTicket(env, code) {
+  const notFound = () =>
+    json({ ok: false, error: "Feedback ticket not found." }, 404, "no-store");
+  if (!env.DB) return notFound();
+  try {
+    const item = await getPublicFeedbackByCode(env.DB, code);
+    return item ? json({ ok: true, item }, 200, "no-store") : notFound();
+  } catch (err) {
+    if (/no such table/i.test(String(err && err.message))) return notFound();
+    console.error("feedback ticket lookup failed:", err);
+    return json(
+      { ok: false, error: "Could not load this ticket right now." },
+      500,
+      "no-store",
+    );
+  }
+}
+
+async function handleFeedbackSubmit(request, env, ctx) {
+  const parsed = await parseFeedbackRequest(request);
+  if (!parsed.ok) {
+    return json({ ok: false, error: parsed.error }, parsed.status, "no-store");
+  }
+  const { fields, files } = parsed;
+
+  // Honeypot — bots fill the hidden "company" field. Accept silently, do nothing.
+  if (str(fields.company)) {
+    return json({ ok: true, ticket_code: "ASNM-OK" }, 200, "no-store");
+  }
+
+  if (
+    !(await verifyTurnstile(
+      env,
+      str(fields.cf_token),
+      request.headers.get("CF-Connecting-IP"),
+    ))
+  ) {
+    return json(
+      {
+        ok: false,
+        error: "Verification failed. Please reload the page and try again.",
+      },
+      403,
+      "no-store",
+    );
+  }
+
+  // Who is reporting: a verified admin, a beta tester (session or prelaunch gate), or the public.
+  // A verified session's email is locked onto the report (validateFeedbackInput).
+  const who = await feedbackSessionIdentity(request, env);
+  const sessionEmail = who.email;
+  const reporterKind = who.kind || (isPrelaunchGateEnabled(env) ? "tester" : "public");
+
+  const validated = validateFeedbackInput(fields, {
+    envName: env.ENV_NAME || "production",
+    sessionEmail,
+    reporterKind,
+    buildId: resolveBuildId(env),
+  });
+  if (!validated.ok) {
+    return json(
+      { ok: false, error: validated.error },
+      validated.status,
+      "no-store",
+    );
+  }
+  const item = validated.value;
+
+  let record = null;
+  if (env.DB) {
+    try {
+      record = await createFeedbackItem(env.DB, item, files);
+    } catch (err) {
+      if (!/no such table/i.test(String(err && err.message))) {
+        console.error("feedback D1 save failed:", err);
+        return json(
+          { ok: false, error: "Could not save your feedback right now. Please try again." },
+          500,
+          "no-store",
+        );
+      }
+    }
+  }
+
+  const fallbackTicket = record?.ticket_code || `ASNM-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+  const ticketCode = fallbackTicket;
+
+  let intakeId = null;
+  if (env.INTAKE) {
+    try {
+      const rawSid = str(fields.sid).slice(0, 64);
+      const safeSid = /^[a-z0-9-]{8,64}$/i.test(rawSid) ? rawSid : "";
+      const id = safeSid
+        ? `beta-feedback:${safeSid}`
+        : record?.id || `beta-feedback:${crypto.randomUUID()}`;
+      const now = record?.created_at || new Date().toISOString();
+      const summary = `[${ticketCode}] ${item.item_type === "bug" ? "Bug" : "Suggestion"}: ${item.title.slice(0, 120)}`.replace(/[\r\n]+/g, " ");
+      const source = `asnm-beta-${item.source || "form"}`;
+      // context_json stays in feedback_items only: never copied to atl-intake or emails.
+      const intakePayload = {
+        ticket_code: ticketCode,
+        item_type: item.item_type,
+        intent: item.intent,
+        reporter_kind: item.reporter_kind,
+        build_id: item.build_id || "",
+        severity: item.severity,
+        component: item.component,
+        environment: item.environment,
+        release_version: item.release_version,
+        page_url: item.page_url || "",
+        listing_id: item.listing_id || "",
+        listing_name: item.listing_name || "",
+        browser_device: item.browser_device || "",
+        description: item.description,
+        reproduction_steps: item.reproduction_steps || "",
+        expected_result: item.expected_result || "",
+        actual_result: item.actual_result || "",
+        video_url: item.video_url || "",
+        screenshots: files.map((f) => `${f.original_file_name} (${f.file_size_bytes} bytes)`).join("; "),
+      };
+      await env.INTAKE.batch([
+        env.INTAKE.prepare(
+          `INSERT OR IGNORE INTO intake (id,received_at,site,kind,name,email,summary,payload,source,is_canary) VALUES (?,?,'adaptivesportsnearme.com','beta-feedback',?,?,?,?,?,0)`,
+        ).bind(
+          id,
+          now,
+          item.reported_by_name || null,
+          item.reported_by_email || null,
+          summary,
+          JSON.stringify(intakePayload),
+          source,
+        ),
+        env.INTAKE.prepare(
+          "INSERT OR IGNORE INTO intake_delivery_claims (intake_id,state) VALUES (?,'pending')",
+        ).bind(id),
+      ]);
+      intakeId = id;
+    } catch (err) {
+      console.error("feedback intake save failed:", err);
+      if (!record) {
+        return json(
+          { ok: false, error: "Could not record your feedback right now. Please try again." },
+          500,
+          "no-store",
+        );
+      }
+    }
+  }
+
+  if (!record && !intakeId) {
+    return json(
+      { ok: false, error: "Feedback storage is not configured right now." },
+      503,
+      "no-store",
+    );
+  }
+
+  if (intakeId) {
+    const notice = notifyIntake(env, intakeId).catch((err) => {
+      console.error("feedback intake notice failed:", err);
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(notice);
+    else await notice;
+  }
+
+  if (item.reported_by_email) {
+    await queueFormConfirmation(env, ctx, {
+      kind: "feedback",
+      email: item.reported_by_email,
+      program: `${ticketCode}: ${item.title}`,
+      key: record?.id || intakeId || ticketCode,
+    });
+  }
+
+  if (files.length) {
+    const attJob = emailFeedbackScreenshots(
+      env,
+      record || { id: intakeId || ticketCode, ticket_code: ticketCode },
+      item,
+      record?.attachments || files,
+    ).catch(async (err) => {
+      console.error("feedback screenshot email failed:", err);
+      await recordSendFailure(
+        env,
+        "asnm-feedback-attachments",
+        intakeInbox(env),
+        err,
+      );
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(attJob);
+    else await attJob;
+  }
+
+  // "Email me when this ships": the verified session email at once, or a double opt-in.
+  let watching;
+  if (record && /^(1|true|on|yes)$/i.test(str(fields.notify_on_ship))) {
+    watching = await watchOnSubmit(env, ctx, request, record, item, sessionEmail);
+  }
+
+  return json(
+    {
+      ok: true,
+      ticket_code: ticketCode,
+      id: record?.id || intakeId,
+      attachments: files.length,
+      ...(watching ? { watching } : {}),
+    },
+    200,
+    "no-store",
+  );
+}
+
+/** A verified admin or beta session: { email, kind } (kind "admin" | "tester"), else {}. */
+async function feedbackSessionIdentity(request, env) {
+  try {
+    const admin = await authorizedAdminSession(request, env);
+    if (admin?.email) return { email: admin.email, kind: "admin" };
+  } catch (_) {
+    /* ignore */
+  }
+  if (betaAuthReady(env)) {
+    try {
+      const session = await readBetaSession(request, env.DB, betaAuthSecret(env));
+      if (session?.email) return { email: session.email, kind: "tester" };
+    } catch (_) {
+      /* ignore */
+    }
+  }
+  return { email: "", kind: "" };
+}
+
+async function watchOnSubmit(env, ctx, request, record, item, sessionEmail) {
+  const secret = feedbackSigningSecret(env);
+  const email = sessionEmail || item.reported_by_email || "";
+  if (!secret || !env.DB || !validEmail(email)) return "unavailable";
+  try {
+    const out = await addFeedbackWatcher(env.DB, secret, {
+      itemId: record.id,
+      email,
+      verified: !!sessionEmail,
+    });
+    if (out.sendConfirmation) {
+      const job = sendWatchConfirmation(env, {
+        item: { id: record.id, ticket_code: record.ticket_code, is_public: 0 },
+        email,
+        token: out.token,
+        origin: feedbackOrigin(env, new URL(request.url).origin),
+      }).catch(async (err) => {
+        console.error("feedback watch confirmation failed");
+        await recordSendFailure(env, "asnm-feedback-watch-confirm", email, err).catch(() => {});
+      });
+      if (ctx?.waitUntil) ctx.waitUntil(job);
+      else await job;
+    }
+    return out.state === "already" ? "verified" : out.state;
+  } catch (err) {
+    if (!isSchemaGap(err)) console.error("feedback watch on submit failed");
+    return "unavailable";
+  }
+}
+
+/** The published item for a vote or watch, or a ready error response. */
+async function publishedFeedbackItem(env, code) {
+  const notFound = json(
+    { ok: false, error: "This item is not on the community board." },
+    404,
+    "no-store",
+  );
+  if (!env.DB) return { error: notFound };
+  try {
+    const item = await findFeedbackItem(env.DB, code);
+    if (!item || Number(item.is_public || 0) !== 1) return { error: notFound };
+    return { item };
+  } catch (err) {
+    if (isSchemaGap(err)) return { error: notFound };
+    throw err;
+  }
+}
+
+// POST /api/feedback/:code/vote -> "Me too". See src/feedback-community.js for the rules.
+async function handleFeedbackVote(request, env, code) {
+  const secret = feedbackSigningSecret(env);
+  if (!secret)
+    return json({ ok: false, error: "Voting is temporarily unavailable." }, 503, "no-store");
+  try {
+    const found = await publishedFeedbackItem(env, code);
+    if (found.error) return found.error;
+    const { item } = found;
+
+    let identity = "";
+    let voterKind = "public";
+    let setCookie = "";
+    const who = await feedbackSessionIdentity(request, env);
+    if (who.email) {
+      identity = who.email.toLowerCase();
+      voterKind = who.kind;
+    } else {
+      const cookieId = await readVoterCookie(request, secret);
+      if (cookieId) identity = `cookie:${cookieId}`;
+      else {
+        // First public vote: a passed Turnstile check mints the signed voter cookie.
+        const body = (await readBody(request)) || {};
+        const ok = await verifyTurnstile(
+          env,
+          str(body.cf_token),
+          request.headers.get("CF-Connecting-IP"),
+        );
+        if (!ok)
+          return json(
+            {
+              ok: false,
+              code: "verify-required",
+              error: "Please complete the quick check, then tap Me too again.",
+            },
+            403,
+            "no-store",
+          );
+        const minted = await mintVoterCookie(secret);
+        identity = `cookie:${minted.id}`;
+        setCookie = serializeVoterCookie(minted.value);
+      }
+    }
+
+    const key = await voterKey(secret, item.ticket_code, identity);
+    const out = await castFeedbackVote(env.DB, {
+      itemId: item.id,
+      voterKey: key,
+      voterKind,
+    });
+    const res = json(
+      { ok: true, voted: true, vote_count: out.vote_count, added: out.added },
+      200,
+      "no-store",
+    );
+    if (setCookie) res.headers.append("Set-Cookie", setCookie);
+    return res;
+  } catch (err) {
+    if (isSchemaGap(err))
+      return json({ ok: false, error: "Voting is not available yet." }, 503, "no-store");
+    console.error("feedback vote failed:", err);
+    return json({ ok: false, error: "Could not record that right now." }, 500, "no-store");
+  }
+}
+
+// POST /api/feedback/:code/watch -> "Email me when this ships" on a published item.
+async function handleFeedbackWatch(request, env, ctx, url, code) {
+  const secret = feedbackSigningSecret(env);
+  if (!secret)
+    return json({ ok: false, error: "Email updates are temporarily unavailable." }, 503, "no-store");
+  try {
+    const found = await publishedFeedbackItem(env, code);
+    if (found.error) return found.error;
+    const { item } = found;
+    const body = (await readBody(request)) || {};
+    // Honeypot: accept silently, do nothing.
+    if (str(body.company)) return json({ ok: true, watching: "pending" }, 200, "no-store");
+
+    const who = await feedbackSessionIdentity(request, env);
+    let email = who.email;
+    if (!email) {
+      if (
+        !(await verifyTurnstile(
+          env,
+          str(body.cf_token),
+          request.headers.get("CF-Connecting-IP"),
+        ))
+      )
+        return json(
+          { ok: false, error: "Verification failed. Please reload the page and try again." },
+          403,
+          "no-store",
+        );
+      email = validEmail(str(body.email));
+      if (!email)
+        return json({ ok: false, error: "Enter a valid email address." }, 422, "no-store");
+    }
+    const out = await addFeedbackWatcher(env.DB, secret, {
+      itemId: item.id,
+      email,
+      verified: !!who.email,
+    });
+    if (out.state === "capped")
+      return json(
+        {
+          ok: false,
+          code: "too-many",
+          error: "We've sent this address several confirmation emails today. Please try again tomorrow.",
+        },
+        429,
+        "no-store",
+      );
+    if (out.sendConfirmation) {
+      try {
+        await sendWatchConfirmation(env, {
+          item,
+          email,
+          token: out.token,
+          origin: feedbackOrigin(env, url.origin),
+        });
+      } catch (err) {
+        await recordSendFailure(env, "asnm-feedback-watch-confirm", email, err).catch(() => {});
+        return json(
+          { ok: false, error: "We couldn't send the confirmation email. Please try again." },
+          503,
+          "no-store",
+        );
+      }
+    }
+    return json(
+      {
+        ok: true,
+        watching: out.state === "already" ? "verified" : out.state,
+        ...(who.email ? { email: who.email } : {}),
+      },
+      200,
+      "no-store",
+    );
+  } catch (err) {
+    if (isSchemaGap(err))
+      return json({ ok: false, error: "Email updates are not available yet." }, 503, "no-store");
+    if (err instanceof Error && err.message === "email-invalid")
+      return json({ ok: false, error: "Enter a valid email address." }, 422, "no-store");
+    console.error("feedback watch failed:", err);
+    return json({ ok: false, error: "Could not save that right now." }, 500, "no-store");
+  }
+}
+
+// A PATCH that moves an item to complete emails its verified watchers (ctx.waitUntil).
+async function handleAdminFeedback(request, env, id, ctx) {
+  const session = await authorizedAdminSession(request, env);
+  if (!session) {
+    return json(
+      { ok: false, error: "Sign in to access the admin dashboard." },
+      401,
+      ADMIN_AUTH_CACHE,
+    );
+  }
+  if (!env.DB) {
+    return json({ ok: false, error: "Database unavailable." }, 503, ADMIN_AUTH_CACHE);
+  }
+  try {
+    if (!id && request.method === "GET") {
+      const url = new URL(request.url);
+      const counts = await adminFeedbackCounts(env.DB);
+      // ?summary=1: the /admin home card needs only the counts.
+      if (url.searchParams.get("summary") === "1")
+        return json({ ok: true, counts }, 200, ADMIN_AUTH_CACHE);
+      const items = await listAdminFeedback(env.DB, {
+        intent: url.searchParams.get("intent"),
+        status: url.searchParams.get("status"),
+        reporter_kind:
+          url.searchParams.get("reporter_kind") || url.searchParams.get("audience"),
+        published:
+          url.searchParams.get("published") || url.searchParams.get("visibility"),
+        limit: url.searchParams.get("limit"),
+      });
+      return json({ ok: true, items, counts }, 200, ADMIN_AUTH_CACHE);
+    }
+    if (id && request.method === "GET") {
+      const item = await getAdminFeedback(env.DB, id);
+      return item
+        ? json({ ok: true, item }, 200, ADMIN_AUTH_CACHE)
+        : json({ ok: false, error: "Feedback item not found." }, 404, ADMIN_AUTH_CACHE);
+    }
+    if (id && request.method === "PATCH") {
+      const patch = await readBody(request);
+      if (!patch || typeof patch !== "object") {
+        return json({ ok: false, error: "Invalid update payload." }, 400, ADMIN_AUTH_CACHE);
+      }
+      const before = await env.DB.prepare(
+        "SELECT status FROM feedback_items WHERE id = ? OR ticket_code = ?",
+      )
+        .bind(id, id)
+        .first();
+      const updated = await updateFeedbackTriage(env.DB, id, patch);
+      if (updated && updated.status === "complete" && before && before.status !== "complete") {
+        const job = notifyFeedbackWatchers(env, updated, {
+          origin: new URL(request.url).origin,
+        }).catch((err) => console.error("feedback ship notify failed:", err));
+        if (ctx?.waitUntil) ctx.waitUntil(job);
+        else await job;
+      }
+      return updated
+        ? json({ ok: true, item: updated }, 200, ADMIN_AUTH_CACHE)
+        : json({ ok: false, error: "Feedback item not found." }, 404, ADMIN_AUTH_CACHE);
+    }
+    return json({ ok: false, error: "Method not allowed" }, 405, ADMIN_AUTH_CACHE);
+  } catch (err) {
+    if (err?.status === 422 && err?.name === "FeedbackValidationError") {
+      return json({ ok: false, error: err.message, code: err.code }, 422, ADMIN_AUTH_CACHE);
+    }
+    if (err instanceof Error && /-invalid$/.test(err.message)) {
+      return json({ ok: false, error: "Invalid field value." }, 422, ADMIN_AUTH_CACHE);
+    }
+    console.error("admin feedback error:", err);
+    return json({ ok: false, error: "Admin feedback action failed." }, 500, ADMIN_AUTH_CACHE);
+  }
 }

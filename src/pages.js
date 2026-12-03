@@ -15,6 +15,7 @@ import {
   directorySnapshot,
   programsSnapshot,
 } from "./data.js";
+import { resolveBuildId } from "./feedback.js";
 import { SPORT_NAMES } from "./sport-names.js";
 import { isListable } from "../public/app/listable.js";
 import { sportsLabel } from "../public/app/listing-sport.js";
@@ -264,7 +265,7 @@ const ROUTES = [
     () => ({ ...PAGES.manage, noindex: true }),
   ],
   [
-    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?\/?$/i,
+    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/feedback(?:\/[A-Za-z0-9-]{4,80})?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?\/?$/i,
     () => ({ ...PAGES.admin, noindex: true }),
   ],
   [/^\/account\/?$/, () => ({ ...PAGES.account, noindex: true })],
@@ -288,6 +289,24 @@ const ROUTES = [
   ],
   [/^\/letter\/?$/, () => ({ ...PAGES.letter })],
   [/^\/build\/?$/, () => ({ ...PAGES.build })],
+  // /feedback is the community board's address; /beta-form (older links, every feedback door's
+  // no-JS fallback) draws the same page.
+  [
+    /^\/feedback\/?$/,
+    () => ({ ...PAGES.feedback, noindex: true, canonical: `${ORIGIN}/feedback` }),
+  ],
+  [
+    /^\/feedback\/((?:ASNM-)?[A-Za-z0-9]{4,10})\/?$/i,
+    (m) => ({
+      ...PAGES.feedbackTicket,
+      title: `${String(m[1]).toUpperCase().replace(/^(?!ASNM-)/, "ASNM-")} · ${PAGES.feedbackTicket.title}`,
+      noindex: true,
+    }),
+  ],
+  [
+    /^\/beta-form\/?$/,
+    () => ({ ...PAGES.betaForm, noindex: true, canonical: `${ORIGIN}/feedback` }),
+  ],
   [/^\/privacy\/?$/, () => ({ ...PAGES.privacy })],
   [/^\/terms\/?$/, () => ({ ...PAGES.terms })],
 ];
@@ -379,12 +398,13 @@ const VIEWS = [
   ],
   [/^\/resources\/veteran-owned-businesses$/, "vob"],
   [
-    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?$/i,
+    /^\/admin(?:\/beta-testers|\/queue(?:\/\d+)?|\/feedback(?:\/[A-Za-z0-9-]{4,80})?|\/(?:organizations|programs|events|grants|blog)(?:\/(?:[0-9a-f-]{36}|new))?)?$/i,
     "admin",
   ],
   [/^\/account$/, "account"],
   [/^\/letter\/confirmed$/, "letter-confirmed"],
   [/^\/(help|about|resources|letter|build|privacy|terms)$/, "help"],
+  [/^\/(?:beta-form|feedback(?:\/[A-Za-z0-9-]{4,15})?)$/i, "beta-form"],
 ];
 export function preloadHints(pathname) {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : "/";
@@ -410,7 +430,7 @@ function earlyFetch(href) {
   return "";
 }
 
-export function injectMeta(html, meta, { url, production, hints = [] }) {
+export function injectMeta(html, meta, { url, production, hints = [], build = "" }) {
   const title = meta.title ? `${meta.title} · ${SITE_NAME}` : HOME.title;
   const description = meta.description || HOME_DESCRIPTION;
   const canonical =
@@ -430,6 +450,7 @@ export function injectMeta(html, meta, { url, production, hints = [] }) {
     `<meta property="og:image:height" content="${CARD_HEIGHT}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     noindex ? `<meta name="robots" content="noindex">` : "",
+    build ? `<meta name="asnm-build" content="${esc(build)}">` : "",
     meta.jsonld
       ? `<script type="application/ld+json">${JSON.stringify(meta.jsonld).replace(/</g, "\\u003c")}</script>`
       : "",
@@ -513,6 +534,7 @@ export async function servePage(request, env, url) {
     url,
     production: env.ENV_NAME === "production",
     hints,
+    build: resolveBuildId(env),
   });
   const headers = {
     "content-type": "text/html; charset=utf-8",

@@ -426,3 +426,203 @@
   gap: 6px;
   margin: 8px 0;
 }
+
+/* Feedback triage (/admin/feedback). Badges use theme tokens only, so both themes keep their contrast. */
+.v-admin .adm-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.v-admin .adm-head .adm-badges {
+  margin-top: 10px;
+}
+
+.v-admin .adm-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.v-admin .adm-badge--intent-bug,
+.v-admin .adm-badge--sev-critical,
+.v-admin .adm-badge--sev-high {
+  background: var(--orange-soft);
+  color: var(--ink);
+}
+
+.v-admin .adm-badge--intent-feature,
+.v-admin .adm-badge--status-new,
+.v-admin .adm-badge--planned {
+  background: var(--sun-soft);
+  color: var(--ink);
+}
+
+.v-admin .adm-badge--status-complete,
+.v-admin .adm-badge--public {
+  background: var(--teal-soft);
+  color: var(--ink);
+}
+
+.v-admin .adm-badge--status-closed,
+.v-admin .adm-badge--status-wont_fix,
+.v-admin .adm-badge--sev-low {
+  background: var(--sand);
+  color: var(--ink);
+}
+
+.v-admin .adm-fb-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px;
+}
+
+.v-admin .adm-fb-filters .field {
+  margin: 0;
+}
+
+.v-admin .adm-fb-filters .adm-status {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.v-admin .adm-list a.adm-fb {
+  display: grid;
+  justify-content: stretch;
+  gap: 6px;
+}
+
+.v-admin .adm-fb-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.v-admin .adm-fb-code {
+  font-variant-numeric: tabular-nums;
+}
+
+.v-admin .adm-fb-title {
+  font-size: 17px;
+}
+
+.v-admin .adm-fb-pub {
+  font-weight: 600;
+}
+
+.v-admin .adm-fb-empty {
+  padding: 20px;
+  border-radius: var(--r-l);
+  background: var(--mist);
+  color: var(--graphite);
+}
+
+.v-admin .adm-fb-text {
+  white-space: pre-wrap;
+}
+
+.v-admin .adm-fb-report small {
+  color: var(--graphite);
+}
+
+.v-admin .adm-ctx summary {
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.v-admin .adm-ctx h3 {
+  margin: 20px 0 8px;
+  font-size: var(--fs-h3);
+}
+
+.v-admin .adm-ctx code,
+.v-admin .adm-fb-report code {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.v-admin .adm-ctx-dl {
+  margin-bottom: 8px;
+}
+
+.v-admin .adm-ctx-raw {
+  margin-top: 16px;
+}
+
+.v-admin .adm-ctx-raw pre {
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.v-admin .adm-fb-triage h2 {
+  margin: 8px 0 12px;
+  font-size: var(--fs-h4);
+}
+
+.v-admin .adm-fb-triage h2 + .adm-act-lead {
+  margin: -6px 0 8px;
+}
+
+.v-admin .adm-fb-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v-admin .adm-fb-triage select,
+.v-admin .adm-fb-filters select {
+  background-color: var(--paper);
+}
+
+.v-admin .adm-field-error {
+  margin: 6px 0 0;
+  color: var(--error);
+  font-weight: 700;
+}
+
+.v-admin .adm-field-error[hidden] {
+  display: none;
+}
+
+.v-admin .adm-fb-clickup {
+  margin: 6px 0 0;
+}
+
+.v-admin .adm-fb-clickup a {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.v-admin .adm-fb-clickup:empty {
+  display: none;
+}
+
+@media (max-width: 599px) {
+  .v-admin .adm-fb-filters,
+  .v-admin .adm-fb-row {
+    grid-template-columns: 1fr;
+  }
+}
