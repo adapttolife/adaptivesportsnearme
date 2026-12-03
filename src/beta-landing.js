@@ -302,13 +302,13 @@ export function renderBetaLandingHtml(authScript) {
 <meta property="og:url" content="https://adaptivesportsnearme.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Adaptive Sports Near Me">
-<meta property="og:image" content="https://adaptivesportsnearme.com/og/home-lauderdale.png">
+<meta property="og:image" content="https://adaptivesportsnearme.com/og/home-lineup.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Adaptive Sports Near Me: Find your place in adaptive sports. A sunlit oil painting of an adaptive sit-skier gliding behind a ski boat on Lauderdale Lakes above lush green meadow grass.">
+<meta property="og:image:alt" content="Adaptive Sports Near Me: Find your place in adaptive sports. Four adaptive athletes in coral, gold, teal, and orange panels: wheelchair basketball, blade running, sled hockey, and wheelchair tennis.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://adaptivesportsnearme.com/og/home-lauderdale.png">
-<meta name="twitter:image:alt" content="Adaptive Sports Near Me: Find your place in adaptive sports. A sunlit oil painting of an adaptive sit-skier gliding behind a ski boat on Lauderdale Lakes above lush green meadow grass.">
+<meta name="twitter:image" content="https://adaptivesportsnearme.com/og/home-lineup.png">
+<meta name="twitter:image:alt" content="Adaptive Sports Near Me: Find your place in adaptive sports. Four adaptive athletes in coral, gold, teal, and orange panels: wheelchair basketball, blade running, sled hockey, and wheelchair tennis.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
