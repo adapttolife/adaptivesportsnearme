@@ -57,6 +57,10 @@ const REVIEWED = new Map([
     "src/index.js",
     "beta tester signup email",
   ],
+  [
+    "src/beta-landing.js",
+    "beta tester signup email",
+  ],
 ]);
 const BINARY =
   /\.(svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|mp4|webm|mov|pdf|eps|zip|gz)$/i;
