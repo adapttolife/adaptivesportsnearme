@@ -479,7 +479,7 @@ test("the retired home card address redirects to the current card, and can chang
     );
     assert.equal(
       response.headers.get("location"),
-      `${ORIGIN}/og/home-lineup.png`,
+      `${ORIGIN}/og/home-lauderdale.png`,
     );
   }
 });
@@ -562,7 +562,7 @@ test("the Worker answers page paths with the shell, old paths with a redirect, a
     "/missing.png",
     "/app/missing.js",
     "/api/nope",
-    "/og/home-lineup.png",
+    "/og/home-lauderdale.png",
   ]) {
     const response = await viaWorker(path, env);
     assert.equal(response.status, 404, path);
@@ -572,7 +572,7 @@ test("the Worker answers page paths with the shell, old paths with a redirect, a
     "/missing.png",
     "/app/missing.js",
     "/api/nope",
-    "/og/home-lineup.png",
+    "/og/home-lauderdale.png",
   ]);
 });
 
