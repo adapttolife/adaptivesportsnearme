@@ -588,14 +588,30 @@
     ).observe(plate);
   }
 
-  /* Open invitation dialog from any [data-open-access] button */
+  /* Open invitation dialog from any [data-open-access] button + Escape key dismiss */
   const dialog = document.getElementById("beta-access-dialog");
   const dialogClose = document.getElementById("beta-access-close");
+  let lastTrigger = null;
   for (const btn of document.querySelectorAll("[data-open-access]")) {
     btn.addEventListener("click", () => {
       if (!dialog) return;
+      lastTrigger = btn;
       dialog.hidden = false;
       dialogClose?.focus();
+    });
+  }
+  if (dialog) {
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !dialog.hidden) {
+        dialog.hidden = true;
+        lastTrigger?.focus?.();
+      }
+    });
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) {
+        dialog.hidden = true;
+        lastTrigger?.focus?.();
+      }
     });
   }
   /* Focus email input when clicking any [data-focus-signin] link */
@@ -1255,8 +1271,8 @@ void main() {
           if (energy < 0.01) brushDirty = false;
         };
 
-        const drawGrass = (t, dt, horizonPx, mobile, dawnEase, windScale) => {
-          if (fboW < 2 || fboH < 2) return;
+        const drawGrass = (t, dt, horizonPx, mobile, dawnEase, windScale, densityScale = 1) => {
+          if (fboW < 2 || fboH < 2 || gl.isContextLost()) return;
           buildViewProj(horizonPx, mobile);
           stepBrush(dt);
 
@@ -1276,8 +1292,9 @@ void main() {
           gl.bindVertexArray(bedVao);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-          const cols = mobile ? 165 : 260;
-          const rows = mobile ? 145 : 210;
+          const scaleSqrt = Math.sqrt(Math.max(0.35, Math.min(1, densityScale)));
+          const cols = Math.round((mobile ? 165 : 260) * scaleSqrt);
+          const rows = Math.round((mobile ? 145 : 210) * scaleSqrt);
           const pixelAngle = (2 * Math.tan(((mobile ? 56 : 44) * Math.PI) / 360)) / Math.max(1, fboH);
           const windLen = Math.hypot(1.0, 0.32);
 
@@ -1320,7 +1337,22 @@ void main() {
       };
 
       const grassCanvas = hero.querySelector(".asnm-hero__grass");
-      const grassEngine = createArdiaGrass(grassCanvas);
+      let grassEngine = createArdiaGrass(grassCanvas);
+      if (grassCanvas) {
+        grassCanvas.addEventListener("webglcontextlost", (e) => {
+          e.preventDefault();
+          grassEngine = null;
+          hero.classList.remove("is-grass");
+        });
+        grassCanvas.addEventListener("webglcontextrestored", () => {
+          if (still.matches) return;
+          grassEngine = createArdiaGrass(grassCanvas);
+          if (grassEngine) {
+            grassEngine.resize(cw, ch);
+            hero.classList.add("is-grass");
+          }
+        });
+      }
 
       // One-time-per-session sunrise & entrance glide check
       let seenBefore = false;
@@ -1477,17 +1509,43 @@ void main() {
       let cheerPendingAt = -1;
       let cheerUntil = -1;
 
+      // Frame-time governor & 30fps idle/focus cadence (protects iPhone battery & heat)
+      let avgFrameMs = 16;
+      let slowFrames = 0;
+      let grassDensity = 1.0;
+
       const render = (ts) => {
         rafId = 0;
         if (!running || !ready || !bgImg) return;
         if (!lastTs) lastTs = ts;
-        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        const rawMs = ts - lastTs;
+
+        // When calm-on-focus or 45s idle is active, drop cadence to ~30fps
+        const idleNow = (ts - lastInteract) > 45000;
+        if ((emailFocused || idleNow) && rawMs < 31) {
+          rafId = requestAnimationFrame(render);
+          return;
+        }
+
+        const dt = Math.min(0.05, rawMs / 1000);
         lastTs = ts;
         elapsed += dt;
 
+        // Adaptive blade density governor on slower phones (ignore background tab jumps >120ms)
+        if (grassEngine && rawMs > 0 && rawMs < 120 && !(emailFocused || idleNow)) {
+          avgFrameMs = avgFrameMs * 0.9 + rawMs * 0.1;
+          if (avgFrameMs > 25) {
+            if (++slowFrames > 24 && grassDensity > 0.48) {
+              grassDensity = grassDensity > 0.72 ? 0.68 : 0.48;
+              slowFrames = 0;
+            }
+          } else {
+            slowFrames = Math.max(0, slowFrames - 1);
+          }
+        }
+
         // Smoothly damp ambient motion down ~50% when email input is focused or after 45s idle
-        const idle = (ts - lastInteract) > 45000;
-        const targetScale = (emailFocused || idle) ? 0.48 : 1.0;
+        const targetScale = (emailFocused || idleNow) ? 0.48 : 1.0;
         motionScale += (targetScale - motionScale) * Math.min(1, dt * 2.2);
         simTime += dt * motionScale;
 
@@ -1867,9 +1925,9 @@ void main() {
           ctx.restore();
         }
 
-        // Render Ardia.dev-style 3D WebGL2 instanced grass (headwind synced + calm on focus)
+        // Render Ardia.dev-style 3D WebGL2 instanced grass (headwind synced + calm on focus + adaptive density)
         if (grassEngine) {
-          grassEngine.render(simTime, dt, grassHorizon, mobile, dawnEase, motionScale);
+          grassEngine.render(simTime, dt, grassHorizon, mobile, dawnEase, motionScale, grassDensity);
         }
 
         rafId = requestAnimationFrame(render);
@@ -1897,6 +1955,7 @@ void main() {
       hero.addEventListener("pointerdown", onPointer, { passive: true });
       hero.addEventListener("pointerleave", () => grassEngine?.clearPointer(), { passive: true });
       hero.addEventListener("pointerup", () => grassEngine?.clearPointer(), { passive: true });
+      hero.addEventListener("pointercancel", () => grassEngine?.clearPointer(), { passive: true });
       new IntersectionObserver(([e]) => {
         heroVisible = e.isIntersecting;
         if (heroVisible) start();

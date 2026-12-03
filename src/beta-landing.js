@@ -6,6 +6,8 @@
 // examples), while keeping the approved beta-tester sign-in form right above
 // the fold.
 
+import { HOME_CARD } from "./share-cards.js";
+
 const SPORTS = {
   pickleball: ["Pickleball", "#F6B700", "#1A1A1A", "yellow"],
   waterskiing: ["Water skiing", "#00C7B1", "#1A1A1A", "teal"],
@@ -302,12 +304,13 @@ export function renderBetaLandingHtml(authScript) {
 <meta property="og:url" content="https://adaptivesportsnearme.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Adaptive Sports Near Me">
-<meta property="og:image" content="https://adaptivesportsnearme.com/og/home-lineup.png">
+<meta property="og:image" content="https://adaptivesportsnearme.com${HOME_CARD}">
+<meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Adaptive Sports Near Me: Find your place in adaptive sports. Four adaptive athletes in coral, gold, teal, and orange panels: wheelchair basketball, blade running, sled hockey, and wheelchair tennis.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://adaptivesportsnearme.com/og/home-lineup.png">
+<meta name="twitter:image" content="https://adaptivesportsnearme.com${HOME_CARD}">
 <meta name="twitter:image:alt" content="Adaptive Sports Near Me: Find your place in adaptive sports. Four adaptive athletes in coral, gold, teal, and orange panels: wheelchair basketball, blade running, sled hockey, and wheelchair tennis.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
@@ -609,7 +612,7 @@ export function renderBetaLandingHtml(authScript) {
 
 ${authScript}
 <script type="application/json" data-demo-config>${configJson}</script>
-<script src="/beta/beta-landing.js?v=8" defer></script>
+<script src="/beta/beta-landing.js?v=9" defer></script>
 </body>
 </html>`;
 }
