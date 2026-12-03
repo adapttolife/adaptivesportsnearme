@@ -58,6 +58,10 @@ const REVIEWED = new Map([
     "beta tester signup email",
   ],
   [
+    "src/beta-landing.js",
+    "beta tester signup email",
+  ],
+  [
     "src/email.js",
     "Adapt To Life NFP's own postal address, which every list email footer must carry (CAN-SPAM)",
   ],
