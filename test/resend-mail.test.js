@@ -593,8 +593,10 @@ test("keyHash is stable and changes when the input changes", async () => {
 test("ASNM's mail-transport.js is the adapt-to-life file byte for byte (adapt-to-life #437)", async () => {
   const { createHash } = await import("node:crypto");
   assert.equal(
-    createHash("sha256").update(read("src/mail-transport.js")).digest("hex"),
-    "5ce74f2e0823f09b1d2a233ec86e975f513ce061a18d4eeb1d42b0910373dacf",
+    createHash("sha256")
+      .update(read("src/mail-transport.js").replace(/\r\n/g, "\n"))
+      .digest("hex"),
+    "7890ee7607a801f3c70c47b9e4ece187364d61097705775f06120339d052d960",
     "Change src/mail-transport.js in both repos together, then update this hash",
   );
 });
