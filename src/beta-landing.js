@@ -318,7 +318,7 @@ export function renderBetaLandingHtml(authScript) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:ital,wght@0,400..900;1,500&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/beta/beta-landing.css?v=9">
+<link rel="stylesheet" href="/beta/beta-landing.css?v=10">
 </head>
 <body>
 <header class="beta-nav">
@@ -645,7 +645,7 @@ export function renderBetaLandingHtml(authScript) {
 
 <footer class="beta-foot">
   <div class="wrap beta-foot__inner">
-    <span class="beta-foot__brand"><img src="/app/logo-cream.svg" alt="" width="26" height="24">Made by Adapt To Life, a 501(c)(3) nonprofit</span>
+    <span class="beta-foot__brand"><img src="/app/logo-cream.svg" alt="" width="26" height="24"><span>Made with <span role="img" aria-label="love">❤️</span> by <a href="https://adapttolife.org" target="_blank" rel="noopener">Adapt To Life</a>, a 501(c)(3) nonprofit</span></span>
     <div class="beta-foot__links">
       <a href="https://adapttolife.org/adaptive-sports-near-me" target="_blank" rel="noopener">About the project</a>
       <a href="https://github.com/adapttolife/adaptivesportsnearme" target="_blank" rel="noopener">Open source (MIT)</a>

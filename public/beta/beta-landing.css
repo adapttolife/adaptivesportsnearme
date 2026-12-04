@@ -2118,7 +2118,14 @@ main {
   font-weight: 700;
   color: var(--paper);
 }
-.beta-foot__brand img { width: 26px; height: 24px; }
+.beta-foot__brand img { flex: none; width: 26px; height: 24px; }
+.beta-foot__brand a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(249, 247, 242, 0.35);
+  text-underline-offset: 0.22em;
+}
+.beta-foot__brand a:hover { text-decoration-color: currentColor; }
 .beta-foot__links {
   display: flex;
   flex-wrap: wrap;
