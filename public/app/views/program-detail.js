@@ -124,7 +124,9 @@ export async function render(ctx) {
   }
   const location = place(p);
   const now = ctx.now || new Date();
-  const main = `<div class="pg-grid"><div class="pg-main">${hero(p)}<div class="pg-head"><h1 tabindex="-1">${A.esc(p.name)}</h1><p class="pg-meta">${A.esc(p.sportLabel || "Adaptive sports")}${location ? ` · ${A.esc(location)}` : ""}</p>${fresh(p)}</div>${actions(p)}${facts(p, now)}${about(p)}${organization(p)}${where(p)}</div>${booking(p)}</div>`;
+  const feedbackHref = `/beta-form?from=${encodeURIComponent(`/programs/${p.id}`)}&listing=${encodeURIComponent(p.id)}&name=${encodeURIComponent(p.name)}&component=listings`;
+  const feedbackSec = `<section class="pg-sec"><h2>Spot an issue?</h2><p><a class="tlink" href="${A.esc(feedbackHref)}">Report a bug or suggestion for this page${A.icon("arrow-right", 18)}</a></p></section>`;
+  const main = `<div class="pg-grid"><div class="pg-main">${hero(p)}<div class="pg-head"><h1 tabindex="-1">${A.esc(p.name)}</h1><p class="pg-meta">${A.esc(p.sportLabel || "Adaptive sports")}${location ? ` · ${A.esc(location)}` : ""}</p>${fresh(p)}</div>${actions(p)}${facts(p, now)}${about(p)}${organization(p)}${where(p)}${feedbackSec}</div>${booking(p)}</div>`;
   return {
     ...programMeta({
       name: p.name,

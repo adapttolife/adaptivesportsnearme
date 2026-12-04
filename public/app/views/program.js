@@ -342,10 +342,17 @@ function links(p, isManager = false) {
   const runSub = p.verified
     ? "Update your listing."
     : "Confirm your listing to get the Verified check.";
+  const feedbackHref = `/beta-form?from=${enc(`/organizations/${p.id}`)}&listing=${enc(p.id)}&name=${enc(p.name)}&component=listings`;
+  const feedbackRow = row(
+    feedbackHref,
+    "wrench",
+    "Report a bug or suggestion",
+    "Send feedback about this page with a screenshot.",
+  );
   if (isManager)
-    return `<ul class="pg-links">${row(`/manage/organizations/${p.id}`, "building-2", "Manage your organization")}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
+    return `<ul class="pg-links">${row(`/manage/organizations/${p.id}`, "building-2", "Manage your organization")}${feedbackRow}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
   // "Something's wrong?" sits beside Visit website now; this list keeps the organization's own door.
-  return `<ul class="pg-links">${row(`/update/${p.id}?rel=run`, "badge-check", "I'm with this organization", runSub)}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
+  return `<ul class="pg-links">${row(`/update/${p.id}?rel=run`, "badge-check", "I'm with this organization", runSub)}${feedbackRow}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
 }
 
 /* ---------- More of this sport, from the listing's own city (6.8.9) ---------- */
