@@ -318,7 +318,7 @@ export function renderBetaLandingHtml(authScript) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:ital,wght@0,400..900;1,500&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/beta/beta-landing.css?v=8">
+<link rel="stylesheet" href="/beta/beta-landing.css?v=9">
 </head>
 <body>
 <header class="beta-nav">
@@ -423,7 +423,7 @@ export function renderBetaLandingHtml(authScript) {
           <div class="asnm-win" data-win>
             <p class="asnm-win__strip">Preview running on real public examples. Sign in above to search all 2,200+ listings, or <button type="button" data-open-access>request beta access</button>.</p>
             <div class="asnm-win__bar">
-              <span class="asnm-win__menu" aria-hidden="true"></span>
+              <button type="button" class="asnm-win__menu" data-win-menu aria-label="Open directory menu" aria-expanded="false" aria-controls="asnm-demo-drawer"></button>
               <span class="asnm-win__brand"><img class="asnm-win__logo" src="/app/logo-cream.svg" alt="" width="30" height="28"><span class="asnm-win__word"><span>Adaptive Sports</span> <span>Near Me</span></span></span>
               <span class="asnm-win__grow"></span>
               <a class="asnm-win__add" href="https://adapttolife.org/contact?rsn=program" target="_blank" rel="noopener">+ Add</a>
@@ -476,6 +476,60 @@ export function renderBetaLandingHtml(authScript) {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div class="asnm-drawer" id="asnm-demo-drawer" data-win-drawer hidden>
+              <div class="asnm-drawer__scrim" data-win-drawer-close></div>
+              <nav class="asnm-drawer__panel" aria-label="Directory preview menu">
+                <div class="asnm-drawer__head">
+                  <span class="asnm-drawer__title">Adaptive Sports Near Me</span>
+                  <button type="button" class="asnm-drawer__close" data-win-drawer-close aria-label="Close directory menu">&times;</button>
+                </div>
+                <div class="asnm-drawer__body">
+                  <div class="asnm-drawer__sec">
+                    <p class="asnm-drawer__h">Try in this preview</p>
+                    <button type="button" class="asnm-drawer__item" data-drawer-act="search">
+                      <span class="asnm-drawer__label">Programs near you</span>
+                      <span class="asnm-drawer__sub">Search a city, state, or ZIP</span>
+                    </button>
+                    <button type="button" class="asnm-drawer__item" data-drawer-act="sports">
+                      <span class="asnm-drawer__label">Sports</span>
+                      <span class="asnm-drawer__sub">Pick a sport in the preview</span>
+                    </button>
+                    <button type="button" class="asnm-drawer__item" data-drawer-query="Wisconsin">
+                      <span class="asnm-drawer__label">Wisconsin examples</span>
+                      <span class="asnm-drawer__sub">Water skiing, basketball, and more</span>
+                    </button>
+                    <button type="button" class="asnm-drawer__item" data-drawer-query="Chicago">
+                      <span class="asnm-drawer__label">Chicago examples</span>
+                      <span class="asnm-drawer__sub">Pickleball, swimming, and more</span>
+                    </button>
+                    <button type="button" class="asnm-drawer__item" data-drawer-act="reset">
+                      <span class="asnm-drawer__label">Show all examples</span>
+                      <span class="asnm-drawer__sub">Reset search and sport filters</span>
+                    </button>
+                  </div>
+                  <div class="asnm-drawer__sec">
+                    <p class="asnm-drawer__h">Inside the full beta</p>
+                    <button type="button" class="asnm-drawer__item" data-drawer-act="access">
+                      <span class="asnm-drawer__row"><span class="asnm-drawer__label">Grants</span><span class="asnm-drawer__tag">Beta</span></span>
+                      <span class="asnm-drawer__sub">Money for gear, travel, and fees</span>
+                    </button>
+                    <button type="button" class="asnm-drawer__item" data-drawer-act="access">
+                      <span class="asnm-drawer__row"><span class="asnm-drawer__label">Events</span><span class="asnm-drawer__tag">Beta</span></span>
+                      <span class="asnm-drawer__sub">Clinics, tryouts, games, and meetups</span>
+                    </button>
+                    <button type="button" class="asnm-drawer__item" data-drawer-act="access">
+                      <span class="asnm-drawer__row"><span class="asnm-drawer__label">Guides</span><span class="asnm-drawer__tag">Beta</span></span>
+                      <span class="asnm-drawer__sub">Getting started, and life beyond sports</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="asnm-drawer__foot">
+                  <button type="button" class="asnm-drawer__cta" data-drawer-act="signin">Beta tester sign in</button>
+                  <button type="button" class="asnm-drawer__link" data-drawer-act="access">Request beta access</button>
+                </div>
+              </nav>
             </div>
 
             <span class="asnm-cur" data-cursor aria-hidden="true">
@@ -612,7 +666,7 @@ export function renderBetaLandingHtml(authScript) {
 
 ${authScript}
 <script type="application/json" data-demo-config>${configJson}</script>
-<script src="/beta/beta-landing.js?v=9" defer></script>
+<script src="/beta/beta-landing.js?v=10" defer></script>
 </body>
 </html>`;
 }
