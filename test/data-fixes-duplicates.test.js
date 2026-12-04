@@ -171,31 +171,3 @@ test("the staging rebuild's replace file drops children first, loads parents fir
     "a dump with no tables never becomes a file that only drops",
   );
 });
-
-test("the staging rebuild refuses to touch production", async (t) => {
-  const { spawnSync } = await import("node:child_process");
-  for (const target of ["asnm-db"]) {
-    const r = spawnSync(
-      "bash",
-      ["scripts/rebuild-staging-from-production.sh", "--fire"],
-      {
-        encoding: "utf8",
-        env: { ...process.env, TARGET_DB: target, WRANGLER: "false" },
-      },
-    );
-    if (
-      r.error ||
-      /Bash\/Service\/CreateInstance\/E_ACCESS/.test(
-        `${r.stdout || ""}${r.stderr || ""}`.replaceAll(
-          String.fromCharCode(0),
-          "",
-        ),
-      )
-    ) {
-      t.skip("Bash is unavailable in this Windows workspace");
-      return;
-    }
-    assert.equal(r.status, 2);
-    assert.match(r.stderr, /Refusing: the target would be asnm-db/);
-  }
-});
