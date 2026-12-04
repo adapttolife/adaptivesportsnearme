@@ -20,12 +20,16 @@ const source = readdirSync(srcDir, { recursive: true })
 const reads = (name) => new RegExp(`\\benv\\.${name}\\b`).test(source);
 
 test("every secret the code reads is listed in config/production-secrets.json", () => {
-  const listed = new Set([...Object.keys(spec.required), ...Object.keys(spec.do_not_set)]);
+  const listed = new Set([
+    ...Object.keys(spec.required),
+    ...Object.keys(spec.optional || {}),
+    ...Object.keys(spec.do_not_set),
+  ]);
   const unlisted = [...secretLikeEnvNames(source)].filter((name) => !listed.has(name));
   assert.deepEqual(
     unlisted,
     [],
-    `Add these to config/production-secrets.json (required or do_not_set): ${unlisted.join(", ")}`,
+    `Add these to config/production-secrets.json (required, optional or do_not_set): ${unlisted.join(", ")}`,
   );
 });
 
@@ -81,4 +85,11 @@ test("the helpers read Wrangler's JSON shapes", () => {
     }),
     "y",
   );
+});
+
+test("optional secrets are read by the code and never required for a release", () => {
+  for (const name of Object.keys(spec.optional || {})) {
+    assert.ok(reads(name), `${name} is listed as optional but no longer read`);
+    assert.equal(name in spec.required, false, `${name} cannot be both optional and required`);
+  }
 });

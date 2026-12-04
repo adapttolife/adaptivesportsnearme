@@ -60,6 +60,14 @@
 				"limit": 6,
 				"period": 60
 			}
+		},
+		{
+			"name": "VOTE_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 20,
+				"period": 60
+			}
 		}
 	],
 	"account_id": "1d08b2fb0d19775b304a616ab3d4a48f",

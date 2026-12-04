@@ -2369,7 +2369,7 @@ export function drawerList(active = "") {
         item("manage", "/manage", "Manage your organization") +
         item("add-event", "/add/event", "Add an event") +
         item("help", "/help", "Claim your organization") +
-        item("beta-form", "/beta-form", "Beta feedback"),
+        item("beta-form", "/feedback", "Community feedback"),
     ),
     sec("Your account", item("account", "/account", "Saved items")),
     sec(
@@ -2401,7 +2401,7 @@ export function footer() {
   return `<div class="ft"><div class="ft-brand"><img src="/app/logo.svg" alt="" width="40" height="40"><div class="ft-brand-text"><p class="ft-name">Adaptive Sports Near Me</p><p>${esc(PRODUCT_LINE)}</p></div></div>
 <div class="ft-cols"><div><h2 class="ft-h">Find</h2><ul>${near ? li("Programs near you", near) : `<li><button type="button" data-open="search">Programs near you</button></li>`}${li("Sports", "/sports")}${li("Grants", "/grants")}${li("Events", "/events")}${li("Guides", "/resources")}</ul></div>
 <div><h2 class="ft-h">Browse</h2><ul>${li("States", "/states")}${li("Organizations", "/organizations")}${li("Blog", "/blog")}</ul></div>
-<div><h2 class="ft-h">Help build this</h2><ul>${li("Add a program", "/add/program")}${li("Add an event", "/add/event")}${li("Claim your organization", "/help")}${li("Beta feedback", "/beta-form")}</ul></div>
+<div><h2 class="ft-h">Help build this</h2><ul>${li("Add a program", "/add/program")}${li("Add an event", "/add/event")}${li("Claim your organization", "/help")}${li("Community feedback", "/feedback")}</ul></div>
 <div><h2 class="ft-h">About this directory</h2><ul>${li("How we check listings", "/about")}${li("Email updates", "/letter")}${li("Build with us", "/build")}${li("Accessibility", "/about#accessibility")}</ul></div></div>
 <div class="ft-fine"><p class="ft-fine">Made with <span role="img" aria-label="love">❤️</span> by <a href="https://adapttolife.org">Adapt To Life</a>. © 2026 · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · v0.9.0-beta</p></div></div>`;
 }
@@ -2892,6 +2892,7 @@ const ROUTES = [
   ["/update/:id", "forms"],
   ["/beta-form", "beta-form"],
   ["/feedback", "beta-form"],
+  ["/feedback/:code", "beta-form"],
   ["/manage", "manage"],
   ["/manage/organizations", "manage"],
   ["/manage/organizations/:id/edit", "manage"],
@@ -3047,7 +3048,8 @@ function defaultActive(name, path, params) {
   if (path === "/add/program") return "add-program";
   if (path === "/add/organization") return "add-organization";
   if (path === "/add/event") return "add-event";
-  if (path === "/beta-form" || path === "/feedback") return "beta-form";
+  if (path === "/beta-form" || path === "/feedback" || path.startsWith("/feedback/"))
+    return "beta-form";
   if (path === "/manage" || path.startsWith("/manage/")) return "manage";
   if (path === "/account") return "account";
   if (name === "help") return path.slice(1);

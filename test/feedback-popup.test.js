@@ -413,7 +413,10 @@ test("the sheet: two fields, progressive disclosure, CSP-safe screenshots, draft
   assert.match(SHEET, /name="severity"/);
   assert.match(SHEET, /name="reproduction_steps"/);
   assert.match(SHEET, /if \(!prelaunch && email\) fd\.append\("email", email\)/);
-  assert.doesNotMatch(SHEET, /when this ships/i);
+  // "Email me when this ships" (PR E): the beta uses the signed-in email; after launch it needs one.
+  assert.match(SHEET, /<input type="checkbox" name="notify_on_ship" value="1"><span>Email me when this ships<\/span>/);
+  assert.match(SHEET, /if \(notify\) fd\.append\("notify_on_ship", "1"\)/);
+  assert.match(SHEET, /notify && !prelaunch && !email/);
 });
 
 test("the sheet: what is included is shown, one box sends only the path; Turnstile before Send; a focused receipt", () => {
@@ -426,7 +429,9 @@ test("the sheet: what is included is shown, one box sends only the path; Turnsti
   const done = between(SHEET, "export function doneHtml(", "\n}\n");
   assert.match(done, /<h2 id="fb-h" tabindex="-1">Thanks — \$\{A\.esc\(code\)\}<\/h2>/);
   assert.doesNotMatch(done, /role="status"/);
-  assert.match(done, /href="\/beta-form\?tab=status"/);
+  // The receipt links to the ticket's own status page (/feedback/:code).
+  assert.match(done, /`\/feedback\/\$\{code\}`/);
+  assert.match(done, />Track status\$\{A\.icon/);
   assert.match(done, /data-fb-close>Close<\/button>/);
   assert.match(SHEET, /r\.status === 401[^]*Sign in to the beta/);
   assert.match(SHEET, /A\.showFieldError\(desc,/);

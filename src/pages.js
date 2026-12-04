@@ -112,7 +112,6 @@ const REDIRECTS = [
   [/^\/directory\/events\/?$/, "/events"],
   [/^\/directory\/resources\/?$/, "/resources"],
   [/^\/directory(\/[a-z]+)?\/?$/, "/sports"],
-  [/^\/feedback\/?$/, "/beta-form"],
 ];
 
 // pattern, builder(match, env, url) -> { title, description, noindex?, status?, jsonld?, canonical?, image? }
@@ -290,7 +289,24 @@ const ROUTES = [
   ],
   [/^\/letter\/?$/, () => ({ ...PAGES.letter })],
   [/^\/build\/?$/, () => ({ ...PAGES.build })],
-  [/^\/beta-form\/?$/, () => ({ ...PAGES.betaForm, noindex: true })],
+  // /feedback is the community board's address; /beta-form (older links, every feedback door's
+  // no-JS fallback) draws the same page.
+  [
+    /^\/feedback\/?$/,
+    () => ({ ...PAGES.feedback, noindex: true, canonical: `${ORIGIN}/feedback` }),
+  ],
+  [
+    /^\/feedback\/((?:ASNM-)?[A-Za-z0-9]{4,10})\/?$/i,
+    (m) => ({
+      ...PAGES.feedbackTicket,
+      title: `${String(m[1]).toUpperCase().replace(/^(?!ASNM-)/, "ASNM-")} · ${PAGES.feedbackTicket.title}`,
+      noindex: true,
+    }),
+  ],
+  [
+    /^\/beta-form\/?$/,
+    () => ({ ...PAGES.betaForm, noindex: true, canonical: `${ORIGIN}/feedback` }),
+  ],
   [/^\/privacy\/?$/, () => ({ ...PAGES.privacy })],
   [/^\/terms\/?$/, () => ({ ...PAGES.terms })],
 ];
@@ -388,6 +404,7 @@ const VIEWS = [
   [/^\/account$/, "account"],
   [/^\/letter\/confirmed$/, "letter-confirmed"],
   [/^\/(help|about|resources|letter|build|privacy|terms)$/, "help"],
+  [/^\/(?:beta-form|feedback(?:\/[A-Za-z0-9-]{4,15})?)$/i, "beta-form"],
 ];
 export function preloadHints(pathname) {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : "/";

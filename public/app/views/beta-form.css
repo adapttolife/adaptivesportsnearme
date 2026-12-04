@@ -602,3 +602,227 @@
   height: 1px;
   opacity: 0;
 }
+
+/* Community board (PR E): launch-switch header, Me too, the ticket page's timeline and watch form. */
+.v-beta-form .bf-kicker {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--graphite);
+}
+
+.v-beta-form .bf-kicker .tlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v-beta-form .bf-cta {
+  margin-top: 16px;
+}
+
+.v-beta-form .bf-item-title {
+  display: block;
+  text-decoration: none;
+}
+
+.v-beta-form a.bf-item-title:hover,
+.v-beta-form a.bf-item-title:focus-visible {
+  text-decoration: underline;
+}
+
+.v-beta-form .bf-item-note {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: var(--graphite);
+  max-width: 62ch;
+}
+
+.v-beta-form .bf-item-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.v-beta-form .bf-item-foot .bf-item-meta {
+  margin-top: 0;
+}
+
+.v-beta-form .bf-vote {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v-beta-form .bf-vote:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.v-beta-form .bf-vote[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+  cursor: default;
+}
+
+.v-beta-form .bf-vote[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+.v-beta-form .bf-vote-n {
+  min-width: 1.5em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mist);
+  color: var(--ink);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.v-beta-form .bf-vote[aria-pressed="true"] .bf-vote-n {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.v-beta-form .bf-ticket-page {
+  max-width: 720px;
+}
+
+.v-beta-form .bf-ticket-page h1 {
+  margin: 8px 0 12px;
+}
+
+.v-beta-form .bf-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 4px;
+  list-style: none;
+  padding: 0;
+  margin: 24px 0 8px;
+}
+
+.v-beta-form .bf-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--graphite);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.v-beta-form .bf-step-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  background: var(--paper);
+  flex: none;
+}
+
+.v-beta-form .bf-step.is-done {
+  color: var(--ink);
+}
+
+.v-beta-form .bf-step.is-done .bf-step-dot {
+  background: var(--graphite);
+  border-color: var(--graphite);
+  color: var(--on-ink);
+}
+
+.v-beta-form .bf-step.is-now {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.v-beta-form .bf-step.is-now .bf-step-dot {
+  background: var(--on-ink);
+  border-color: var(--on-ink);
+  color: var(--ink);
+}
+
+.v-beta-form .bf-note {
+  margin: 8px 0 0;
+  color: var(--graphite);
+}
+
+.v-beta-form .bf-ticket-vote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.v-beta-form .bf-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px 20px;
+  margin: 24px 0 0;
+  padding: 16px;
+  border-radius: var(--r);
+  background: var(--mist);
+  border: 1px solid var(--line);
+}
+
+.v-beta-form .bf-facts dt {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--graphite);
+}
+
+.v-beta-form .bf-facts dd {
+  margin: 2px 0 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.v-beta-form .bf-watch {
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: var(--r);
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+}
+
+.v-beta-form .bf-watch h2 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+
+.v-beta-form .bf-watch .fm-submit {
+  margin-top: 12px;
+}
+
+.v-beta-form .bf-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.v-beta-form .bf-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--ink);
+}

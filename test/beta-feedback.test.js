@@ -181,7 +181,7 @@ test("D1 create, public status list (zero PII), and admin triage lifecycle", asy
   }
 });
 
-test("Worker /api/feedback handles multipart screenshots, rejects disguised files, and serves /beta-form & /feedback", async () => {
+test("Worker /api/feedback handles multipart screenshots, rejects disguised files, and serves /beta-form & /feedback (no redirect)", async () => {
   const { sqlite, db } = makeDb();
   const env = {
     ENV_NAME: "staging",
@@ -205,10 +205,10 @@ test("Worker /api/feedback handles multipart screenshots, rejects disguised file
     const cfg = await cfgRes.json();
     assert.equal(cfg.version, APP_VERSION);
 
-    // /feedback redirects 301 to /beta-form
-    const redir = await worker.fetch(new Request("https://staging.adaptivesportsnearme.com/feedback"), env, ctx);
-    assert.equal(redir.status, 301);
-    assert.equal(new URL(redir.headers.get("location")).pathname, "/beta-form");
+    // /feedback is the community board's own page now (no redirect); /beta-form draws the same view.
+    const board = await worker.fetch(new Request("https://staging.adaptivesportsnearme.com/feedback"), env, ctx);
+    assert.equal(board.status, 200);
+    assert.match(await board.text(), /Community feedback/);
 
     // /beta-form renders 200 with noindex
     const pageRes = await worker.fetch(new Request("https://staging.adaptivesportsnearme.com/beta-form"), env, ctx);
