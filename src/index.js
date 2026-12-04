@@ -14,6 +14,7 @@ import { handleResendEvents } from "./resend-events.js";
 import { mailAllowed } from "./mail-transport.js";
 import { recordSendFailure } from "./mail-ledger.js";
 import { signInLinkLimited, SIGN_IN_LIMITED_MESSAGE } from "./signin-limit.js";
+import { renderBetaLandingHtml } from "./beta-landing.js";
 // Adaptive Sports Near Me — Worker entry.
 // Serves the static site (env.ASSETS), the D1-backed directory API, the admin
 // review surface, and the cron maintenance pipeline (validate + enrich lanes).
@@ -2921,9 +2922,7 @@ body {
 // be read as a protocol relative URL, so anything not starting with a single
 // slash falls back to /, and the target is always prefixed with our origin.
 function betaHtml() {
-  return betaPageHtml(
-    `<section class="beta-card" aria-labelledby="beta-login-title"><h2 id="beta-login-title">Welcome, beta tester</h2><p>Use your approved email address and we will send a one-time sign-in link.</p><form id="beta-login"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email" required><button type="submit">Email me a sign-in link</button><p role="status" id="status"></p></form></section><div class="beta-access-dialog" id="beta-access-dialog" role="dialog" aria-modal="true" aria-labelledby="beta-access-title" hidden><section class="beta-access-dialog__card"><h2 id="beta-access-title">Beta access is by invitation</h2><p>To request access to beta testing, email Karen at <a href="mailto:VetsGetGoing@gmail.com">VetsGetGoing@gmail.com</a>.</p><button id="beta-access-close" type="button">Close</button></section></div>`,
-    `<script>
+  return renderBetaLandingHtml(`<script>
 const p = location.pathname;
 const back = p.charAt(0) === "/" && p.charAt(1) !== "/" && p.charAt(1) !== "\\\\" ? p + location.search : "/";
 const form = document.getElementById("beta-login");
@@ -2984,8 +2983,7 @@ form.addEventListener("submit", async (event) => {
     status.textContent = "We could not send a sign-in link.";
   }
 });
-</script>`,
-  );
+</script>`);
 }
 
 const DECEMBER_1_2026_EASTERN_START = Date.parse("2026-12-01T05:00:00.000Z");
