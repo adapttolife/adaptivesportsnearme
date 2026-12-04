@@ -154,6 +154,7 @@ import {
   readBetaSession,
   serializeBetaCookie,
   setBetaTester,
+  touchBetaTesterLastSeen,
 } from "./beta-access.js";
 import { featureAvailable } from "./feature-access.js";
 import { maintenanceModeEnabled } from "./maintenance-mode.js";
@@ -167,8 +168,10 @@ import {
   APP_VERSION,
   createFeedbackItem,
   emailFeedbackScreenshots,
+  getPublicFeedbackByCode,
   listPublicFeedback,
   parseFeedbackRequest,
+  resolveBuildId,
   updateFeedbackTriage,
   validateFeedbackInput,
 } from "./feedback.js";
@@ -246,7 +249,7 @@ const application = {
     const maintenanceGate = await maintenanceGateResponse(request, env, url);
     if (maintenanceGate) return maintenanceGate;
 
-    const betaGate = await prelaunchGate(request, env, url);
+    const betaGate = await prelaunchGate(request, env, url, ctx);
     if (betaGate) return betaGate;
 
     const organizationFeatureGate = await organizationFeatureGateResponse(
@@ -331,6 +334,12 @@ const application = {
         return handleFeedbackSubmit(request, env, ctx);
       }
       return json({ ok: false, error: "Method not allowed" }, 405);
+    }
+    const feedbackTicket = url.pathname.match(/^\/api\/feedback\/([A-Za-z0-9-]{4,20})$/);
+    if (feedbackTicket) {
+      if (request.method !== "GET")
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      return handleFeedbackTicket(env, feedbackTicket[1]);
     }
     if (url.pathname === "/api/profile") {
       if (request.method === "POST")
@@ -472,7 +481,7 @@ const application = {
       /^\/api\/admin-data\/feedback(?:\/([a-z0-9-]{4,80}))?$/i,
     );
     if (adminFeedback)
-      return handleAdminFeedback(request, env, adminFeedback[1]);
+      return handleAdminFeedback(request, env, adminFeedback[1], ctx);
     const managedOrganization = url.pathname.match(
       /^\/api\/organizations\/([0-9a-f-]{36})\/manage$/i,
     );
@@ -526,6 +535,7 @@ const application = {
         ok: true,
         env: env.ENV_NAME || "production",
         version: APP_VERSION,
+        build: resolveBuildId(env),
         prelaunch: isPrelaunchGateEnabled(env),
         dataApi: !!env.DB,
       });
@@ -2936,7 +2946,7 @@ export function isPrelaunchGateEnabled(env, now = Date.now()) {
   return !isDecemberFirstPublicAccess(now);
 }
 
-async function prelaunchGate(request, env, url) {
+async function prelaunchGate(request, env, url, ctx) {
   if (!isPrelaunchGateEnabled(env)) return null;
   const path = url.pathname;
   const admin =
@@ -2953,7 +2963,11 @@ async function prelaunchGate(request, env, url) {
   const session = betaAuthReady(env)
     ? await readBetaSession(request, env.DB, betaAuthSecret(env))
     : null;
-  if (session) return null;
+  if (session) {
+    // At most one write per tester per UTC day, off the request path.
+    if (ctx?.waitUntil) ctx.waitUntil(touchBetaTesterLastSeen(env.DB, session.email));
+    return null;
+  }
   if (path.startsWith("/api/"))
     return json(
       { ok: false, error: "Beta access is required." },
@@ -3726,6 +3740,7 @@ async function handleFeedbackList(env, url) {
     const items = await listPublicFeedback(env.DB, {
       limit: url.searchParams.get("limit") || 50,
       type: url.searchParams.get("type") || "",
+      intent: url.searchParams.get("intent") || "",
       status: url.searchParams.get("status") || "",
     });
     return json({ ok: true, version: APP_VERSION, items }, 200, "no-store");
@@ -3737,6 +3752,24 @@ async function handleFeedbackList(env, url) {
     console.error("feedback list failed:", err);
     return json(
       { ok: false, error: "Could not load feedback status right now." },
+      500,
+      "no-store",
+    );
+  }
+}
+
+async function handleFeedbackTicket(env, code) {
+  const notFound = () =>
+    json({ ok: false, error: "Feedback ticket not found." }, 404, "no-store");
+  if (!env.DB) return notFound();
+  try {
+    const item = await getPublicFeedbackByCode(env.DB, code);
+    return item ? json({ ok: true, item }, 200, "no-store") : notFound();
+  } catch (err) {
+    if (/no such table/i.test(String(err && err.message))) return notFound();
+    console.error("feedback ticket lookup failed:", err);
+    return json(
+      { ok: false, error: "Could not load this ticket right now." },
       500,
       "no-store",
     );
@@ -3772,11 +3805,26 @@ async function handleFeedbackSubmit(request, env, ctx) {
     );
   }
 
+  // Who is reporting: a verified admin, a beta tester (session or prelaunch gate), or the public.
+  // A verified session's email is locked onto the report (validateFeedbackInput).
   let sessionEmail = "";
-  if (betaAuthReady(env)) {
+  let reporterKind = isPrelaunchGateEnabled(env) ? "tester" : "public";
+  try {
+    const admin = await authorizedAdminSession(request, env);
+    if (admin?.email) {
+      sessionEmail = admin.email;
+      reporterKind = "admin";
+    }
+  } catch (_) {
+    /* ignore */
+  }
+  if (!sessionEmail && betaAuthReady(env)) {
     try {
       const session = await readBetaSession(request, env.DB, betaAuthSecret(env));
-      if (session?.email) sessionEmail = session.email;
+      if (session?.email) {
+        sessionEmail = session.email;
+        reporterKind = "tester";
+      }
     } catch (_) {
       /* ignore */
     }
@@ -3785,6 +3833,8 @@ async function handleFeedbackSubmit(request, env, ctx) {
   const validated = validateFeedbackInput(fields, {
     envName: env.ENV_NAME || "production",
     sessionEmail,
+    reporterKind,
+    buildId: resolveBuildId(env),
   });
   if (!validated.ok) {
     return json(
@@ -3824,10 +3874,14 @@ async function handleFeedbackSubmit(request, env, ctx) {
         : record?.id || `beta-feedback:${crypto.randomUUID()}`;
       const now = record?.created_at || new Date().toISOString();
       const summary = `[${ticketCode}] ${item.item_type === "bug" ? "Bug" : "Suggestion"}: ${item.title.slice(0, 120)}`.replace(/[\r\n]+/g, " ");
-      const source = str(fields.source).slice(0, 80) || "asnm-beta-form";
+      const source = `asnm-beta-${item.source || "form"}`;
+      // context_json stays in feedback_items only: never copied to atl-intake or emails.
       const intakePayload = {
         ticket_code: ticketCode,
         item_type: item.item_type,
+        intent: item.intent,
+        reporter_kind: item.reporter_kind,
+        build_id: item.build_id || "",
         severity: item.severity,
         component: item.component,
         environment: item.environment,
@@ -3928,7 +3982,9 @@ async function handleFeedbackSubmit(request, env, ctx) {
   );
 }
 
-async function handleAdminFeedback(request, env, id) {
+// ctx is passed through for watcher notifications (ctx.waitUntil) in a later phase.
+async function handleAdminFeedback(request, env, id, ctx) {
+  void ctx;
   const session = await authorizedAdminSession(request, env);
   if (!session) {
     return json(
@@ -3962,6 +4018,9 @@ async function handleAdminFeedback(request, env, id) {
     }
     return json({ ok: false, error: "Method not allowed" }, 405, ADMIN_AUTH_CACHE);
   } catch (err) {
+    if (err?.status === 422 && err?.name === "FeedbackValidationError") {
+      return json({ ok: false, error: err.message, code: err.code }, 422, ADMIN_AUTH_CACHE);
+    }
     if (err instanceof Error && /-invalid$/.test(err.message)) {
       return json({ ok: false, error: "Invalid field value." }, 422, ADMIN_AUTH_CACHE);
     }

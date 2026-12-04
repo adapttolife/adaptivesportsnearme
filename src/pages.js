@@ -15,6 +15,7 @@ import {
   directorySnapshot,
   programsSnapshot,
 } from "./data.js";
+import { resolveBuildId } from "./feedback.js";
 import { SPORT_NAMES } from "./sport-names.js";
 import { isListable } from "../public/app/listable.js";
 import { sportsLabel } from "../public/app/listing-sport.js";
@@ -412,7 +413,7 @@ function earlyFetch(href) {
   return "";
 }
 
-export function injectMeta(html, meta, { url, production, hints = [] }) {
+export function injectMeta(html, meta, { url, production, hints = [], build = "" }) {
   const title = meta.title ? `${meta.title} · ${SITE_NAME}` : HOME.title;
   const description = meta.description || HOME_DESCRIPTION;
   const canonical =
@@ -432,6 +433,7 @@ export function injectMeta(html, meta, { url, production, hints = [] }) {
     `<meta property="og:image:height" content="${CARD_HEIGHT}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     noindex ? `<meta name="robots" content="noindex">` : "",
+    build ? `<meta name="asnm-build" content="${esc(build)}">` : "",
     meta.jsonld
       ? `<script type="application/ld+json">${JSON.stringify(meta.jsonld).replace(/</g, "\\u003c")}</script>`
       : "",
@@ -515,6 +517,7 @@ export async function servePage(request, env, url) {
     url,
     production: env.ENV_NAME === "production",
     hints,
+    build: resolveBuildId(env),
   });
   const headers = {
     "content-type": "text/html; charset=utf-8",

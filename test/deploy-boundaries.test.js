@@ -50,6 +50,10 @@ test("staging previews and configs target the same Worker with isolated database
     assert.deepEqual(target.triggers.crons, []);
     assert.equal(target.main, "src/staging.js");
   }
+  // Build tag for /api/config, page meta and feedback build_id.
+  for (const config of [app, app.env.staging, preview, gateConfig, load("wrangler.dev.json")]) {
+    assert.deepEqual(config.version_metadata, { binding: "CF_VERSION_METADATA" });
+  }
   // Custom-domain Preview routing stays on adaptivesportsnearme.com; never add
   // a production route for staging.adaptivesportsnearme.com.
   assert.deepEqual(app.routes, [
