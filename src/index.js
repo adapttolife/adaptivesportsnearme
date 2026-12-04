@@ -168,9 +168,12 @@ import {
 } from "./login-confirmation.js";
 import {
   APP_VERSION,
+  adminFeedbackCounts,
   createFeedbackItem,
   emailFeedbackScreenshots,
+  getAdminFeedback,
   getPublicFeedbackByCode,
+  listAdminFeedback,
   listPublicFeedback,
   parseFeedbackRequest,
   resolveBuildId,
@@ -4015,13 +4018,27 @@ async function handleAdminFeedback(request, env, id, ctx) {
   }
   try {
     if (!id && request.method === "GET") {
-      const { results } = await env.DB.prepare(
-        `SELECT f.*, (SELECT count(*) FROM feedback_attachments a WHERE a.bug_id = f.id) AS attachment_count
-         FROM feedback_items f
-         ORDER BY f.created_at DESC
-         LIMIT 200`,
-      ).all();
-      return json({ ok: true, items: results || [] }, 200, ADMIN_AUTH_CACHE);
+      const url = new URL(request.url);
+      const counts = await adminFeedbackCounts(env.DB);
+      // ?summary=1: the /admin home card needs only the counts.
+      if (url.searchParams.get("summary") === "1")
+        return json({ ok: true, counts }, 200, ADMIN_AUTH_CACHE);
+      const items = await listAdminFeedback(env.DB, {
+        intent: url.searchParams.get("intent"),
+        status: url.searchParams.get("status"),
+        reporter_kind:
+          url.searchParams.get("reporter_kind") || url.searchParams.get("audience"),
+        published:
+          url.searchParams.get("published") || url.searchParams.get("visibility"),
+        limit: url.searchParams.get("limit"),
+      });
+      return json({ ok: true, items, counts }, 200, ADMIN_AUTH_CACHE);
+    }
+    if (id && request.method === "GET") {
+      const item = await getAdminFeedback(env.DB, id);
+      return item
+        ? json({ ok: true, item }, 200, ADMIN_AUTH_CACHE)
+        : json({ ok: false, error: "Feedback item not found." }, 404, ADMIN_AUTH_CACHE);
     }
     if (id && request.method === "PATCH") {
       const patch = await readBody(request);

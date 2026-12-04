@@ -938,6 +938,17 @@ export async function updateFeedbackTriage(db, id, patch) {
       params.push(str(patch[col], max) || null);
     }
   }
+  if (patch.clickup_task_id !== undefined) {
+    const raw = str(patch.clickup_task_id, 200);
+    const taskId = raw ? normalizeClickupTaskId(raw) : null;
+    if (raw && !taskId)
+      throw new FeedbackValidationError(
+        "Use a ClickUp task ID (like 86b2x7k) or a task link from app.clickup.com.",
+        "clickup-invalid",
+      );
+    updates.push("clickup_task_id = ?");
+    params.push(taskId);
+  }
   if (patch.planned !== undefined) {
     if (patchFlag(patch.planned)) {
       if (!existing.planned_at) {
@@ -971,7 +982,7 @@ export async function updateFeedbackTriage(db, id, patch) {
       "public-title-required",
     );
   }
-  if (!updates.length) return existing;
+  if (!updates.length) return getAdminFeedback(db, existing.id);
 
   updates.push("updated_at = ?");
   params.push(now, existing.id);
@@ -981,7 +992,199 @@ export async function updateFeedbackTriage(db, id, patch) {
     .bind(...params)
     .run();
 
-  return db.prepare("SELECT * FROM feedback_items WHERE id = ?").bind(existing.id).first();
+  return getAdminFeedback(db, existing.id);
+}
+
+/**
+ * ClickUp task id from a bare id ("86b2x7k", "#86b2x7k", a custom id like "ASNM-42")
+ * or a pasted task link (https://app.clickup.com/t/86b2x7k, .../t/<team>/ASNM-42).
+ * Returns null when it is neither.
+ */
+export function normalizeClickupTaskId(value) {
+  let v = str(value, 200);
+  const link = v.match(/^https:\/\/app\.clickup\.com\/t\/(?:\d+\/)?([A-Za-z0-9_-]{1,60})\/?(?:[?#].*)?$/i);
+  if (link) v = link[1];
+  v = v.replace(/^#/, "");
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/.test(v) ? v : null;
+}
+
+/** The ClickUp link for a stored task id (only ever built from a normalized id). */
+export function clickupTaskUrl(taskId) {
+  const id = normalizeClickupTaskId(taskId);
+  return id ? `https://app.clickup.com/t/${encodeURIComponent(id)}` : null;
+}
+
+// What the admin triage view reads. Admin-only: includes reporter email and context.
+const ADMIN_BASE_COLS = `f.id, f.ticket_code, f.item_type, f.title, f.description, f.status,
+  f.priority, f.severity, f.reported_by_email, f.reported_by_name, f.assigned_to, f.component,
+  f.environment, f.page_url, f.listing_id, f.listing_name, f.browser_device,
+  f.reproduction_steps, f.expected_result, f.actual_result, f.video_url, f.root_cause,
+  f.resolution, f.release_version, f.fix_version, f.clickup_task_id, f.created_at,
+  f.updated_at, f.resolved_at, f.closed_at,
+  (SELECT count(*) FROM feedback_attachments a WHERE a.bug_id = f.id) AS attachment_count`;
+const ADMIN_COMMUNITY_COLS = `f.intent, f.source, f.context_json, f.reporter_kind, f.build_id,
+  f.is_public, f.public_title, f.public_note, f.planned_at, f.vote_count`;
+
+function adminShape(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    intent: row.intent || ITEM_TYPE_TO_INTENT[row.item_type] || "bug",
+    source: row.source ?? null,
+    context_json: row.context_json ?? null,
+    reporter_kind: row.reporter_kind || "tester",
+    build_id: row.build_id ?? null,
+    is_public: Number(row.is_public || 0) === 1 ? 1 : 0,
+    public_title: row.public_title ?? null,
+    public_note: row.public_note ?? null,
+    planned_at: row.planned_at ?? null,
+    vote_count: Number(row.vote_count || 0),
+    attachment_count: Number(row.attachment_count || 0),
+    video_url: safeHttpsUrl(row.video_url) || null,
+    clickup_url: clickupTaskUrl(row.clickup_task_id),
+    public_status: derivePublicStatus(row.status, row.planned_at),
+  };
+}
+
+async function adminAttachments(db, ids) {
+  const byItem = new Map(ids.map((id) => [id, []]));
+  if (!ids.length) return byItem;
+  // D1 caps bound parameters at 100 per statement.
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const { results } = await db
+      .prepare(
+        `SELECT attachment_id, bug_id, file_name, original_file_name, file_type, file_size_bytes,
+                description, uploaded_at
+         FROM feedback_attachments WHERE bug_id IN (${chunk.map(() => "?").join(", ")})
+         ORDER BY uploaded_at`,
+      )
+      .bind(...chunk)
+      .all();
+    for (const a of results || []) {
+      const { bug_id: bugId, ...rest } = a;
+      byItem.get(bugId)?.push({ ...rest, file_size_bytes: Number(rest.file_size_bytes || 0) });
+    }
+  }
+  return byItem;
+}
+
+/** Normalize the admin list filters; unknown values mean "all". */
+export function adminFeedbackFilters(input = {}) {
+  const get = (k) => {
+    const v = typeof input.get === "function" ? input.get(k) : input[k];
+    return str(v, 20).toLowerCase();
+  };
+  const intent = get("intent");
+  const status = get("status");
+  const reporter = get("reporter_kind") || get("audience");
+  const published = get("published") || get("visibility");
+  return {
+    intent: INTENTS.has(intent) ? intent : "",
+    status: STATUSES.has(status) ? status : "",
+    reporter_kind: REPORTER_KINDS.has(reporter) ? reporter : "",
+    published: ["1", "true", "published"].includes(published)
+      ? "1"
+      : ["0", "false", "unpublished"].includes(published)
+        ? "0"
+        : "",
+  };
+}
+
+/**
+ * Admin triage list (verified asnm_admin session only): newest first, filtered by intent,
+ * status, reporter_kind and published. Each item carries its attachment metadata (never bytes).
+ */
+export async function listAdminFeedback(db, options = {}) {
+  const f = adminFeedbackFilters(options);
+  const limit = Math.min(Math.max(Number(options.limit) || 200, 1), 500);
+  const build = (community) => {
+    const clauses = [];
+    const params = [];
+    if (f.status) {
+      clauses.push("f.status = ?");
+      params.push(f.status);
+    }
+    if (community) {
+      if (f.intent) {
+        clauses.push("f.intent = ?");
+        params.push(f.intent);
+      }
+      if (f.reporter_kind) {
+        clauses.push("f.reporter_kind = ?");
+        params.push(f.reporter_kind);
+      }
+      if (f.published) {
+        clauses.push("f.is_public = ?");
+        params.push(Number(f.published));
+      }
+    } else {
+      // Before migration 0030: intent comes from item_type, everyone is a tester, nothing is published.
+      if (f.intent === "bug") clauses.push("f.item_type = 'bug'");
+      else if (f.intent === "suggestion") clauses.push("f.item_type = 'enhancement'");
+      else if (f.intent) clauses.push("0");
+      if (f.reporter_kind && f.reporter_kind !== "tester") clauses.push("0");
+      if (f.published === "1") clauses.push("0");
+    }
+    return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+  };
+  const run = async (community) => {
+    const { where, params } = build(community);
+    const cols = community ? `${ADMIN_BASE_COLS}, ${ADMIN_COMMUNITY_COLS}` : ADMIN_BASE_COLS;
+    const { results } = await db
+      .prepare(`SELECT ${cols} FROM feedback_items f ${where} ORDER BY f.created_at DESC LIMIT ?`)
+      .bind(...params, limit)
+      .all();
+    return results || [];
+  };
+  const rows = await newerOrOlder(db, FEEDBACK_COMMUNITY, () => run(true), () => run(false));
+  const attachments = await adminAttachments(db, rows.map((r) => r.id));
+  return rows.map((r) => ({ ...adminShape(r), attachments: attachments.get(r.id) || [] }));
+}
+
+/** One item for the admin detail view, by id or ticket code, with attachment metadata. */
+export async function getAdminFeedback(db, idOrCode) {
+  const key = str(idOrCode, 80);
+  if (!key) return null;
+  const code = normalizeTicketCode(key) || key;
+  const select = (cols) =>
+    db
+      .prepare(`SELECT ${cols} FROM feedback_items f WHERE f.id = ? OR f.ticket_code = ?`)
+      .bind(key, code)
+      .first();
+  const row = await newerOrOlder(
+    db,
+    FEEDBACK_COMMUNITY,
+    () => select(`${ADMIN_BASE_COLS}, ${ADMIN_COMMUNITY_COLS}`),
+    () => select(ADMIN_BASE_COLS),
+  );
+  if (!row) return null;
+  const attachments = await adminAttachments(db, [row.id]);
+  return { ...adminShape(row), attachments: attachments.get(row.id) || [] };
+}
+
+/** Counts for the /admin home card and the triage summary: by status, plus published. */
+export async function adminFeedbackCounts(db) {
+  const counts = { total: 0, published: 0 };
+  for (const s of STATUSES) counts[s] = 0;
+  const { results } = await db
+    .prepare("SELECT status, count(*) AS n FROM feedback_items GROUP BY status")
+    .all();
+  for (const r of results || []) {
+    const n = Number(r.n || 0);
+    counts.total += n;
+    if (STATUSES.has(r.status)) counts[r.status] = n;
+  }
+  counts.published = await newerOrOlder(
+    db,
+    FEEDBACK_COMMUNITY,
+    async () =>
+      Number(
+        (await db.prepare("SELECT count(*) AS n FROM feedback_items WHERE is_public = 1").first())?.n || 0,
+      ),
+    async () => 0,
+  );
+  return counts;
 }
 
 /**
