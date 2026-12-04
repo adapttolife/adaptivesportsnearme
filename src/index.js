@@ -22,7 +22,8 @@ import { signInLinkLimited, SIGN_IN_LIMITED_MESSAGE } from "./signin-limit.js";
 //   POST /api/resend-events    -> Resend delivery webhook (Svix signed)
 //   POST /api/submit-program   -> shared intake (hello@ notice) + D1 submissions (new program or a fix to a listing)
 //   POST /api/submit-event     -> the same path for a suggested event
-//   GET  /api/config           -> env name + prelaunch flag (front-end gate)
+//   GET  /api/config           -> env name + prelaunch flag (front-end gate), umami_website_id in production
+//   GET  /a/script.js, POST /a/api/send -> first-party Umami proxy (src/analytics-proxy.js); 204 when off
 //   GET  /api/listings         -> cached slim snapshot the site's lists and maps load first
 //   GET  /api/directory        -> cached full public snapshot for client filters/maps
 //   GET  /api/programs         -> directory list (sport/state/q + zip/city/lat-lng nearby, paged)
@@ -157,6 +158,7 @@ import {
   touchBetaTesterLastSeen,
 } from "./beta-access.js";
 import { featureAvailable } from "./feature-access.js";
+import { handleAnalytics, umamiWebsiteId } from "./analytics-proxy.js";
 import { maintenanceModeEnabled } from "./maintenance-mode.js";
 import {
   loginConfirmationHtml,
@@ -251,6 +253,10 @@ const application = {
 
     const betaGate = await prelaunchGate(request, env, url, ctx);
     if (betaGate) return betaGate;
+
+    // First-party page counts. After the beta gate, so during the beta only testers count.
+    const analytics = handleAnalytics(request, env, url);
+    if (analytics) return analytics;
 
     const organizationFeatureGate = await organizationFeatureGateResponse(
       request,
@@ -538,6 +544,9 @@ const application = {
         build: resolveBuildId(env),
         prelaunch: isPrelaunchGateEnabled(env),
         dataApi: !!env.DB,
+        ...(umamiWebsiteId(env, url)
+          ? { umami_website_id: umamiWebsiteId(env, url) }
+          : {}),
       });
     }
     if (env.DB && request.method === "GET") {
@@ -2955,10 +2964,13 @@ async function prelaunchGate(request, env, url, ctx) {
     path.startsWith("/api/admin-") ||
     path.startsWith("/api/admin-data/");
   const beta = path.startsWith("/api/beta-auth/");
+  // Page counts (/a/script.js, /a/api/send) are not an asset: only signed-in testers count.
+  const analytics = path.startsWith("/a/");
   const asset =
-    /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?|map)$/i.test(path) ||
-    path.startsWith("/app/") ||
-    path.startsWith("/assets/");
+    !analytics &&
+    (/\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?|map)$/i.test(path) ||
+      path.startsWith("/app/") ||
+      path.startsWith("/assets/"));
   if (admin || beta || asset) return null;
   const session = betaAuthReady(env)
     ? await readBetaSession(request, env.DB, betaAuthSecret(env))
@@ -2968,6 +2980,11 @@ async function prelaunchGate(request, env, url, ctx) {
     if (ctx?.waitUntil) ctx.waitUntil(touchBetaTesterLastSeen(env.DB, session.email));
     return null;
   }
+  if (analytics)
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store" },
+    });
   if (path.startsWith("/api/"))
     return json(
       { ok: false, error: "Beta access is required." },

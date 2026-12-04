@@ -125,7 +125,8 @@ export async function render(ctx) {
   const location = place(p);
   const now = ctx.now || new Date();
   const feedbackHref = `/beta-form?from=${encodeURIComponent(`/programs/${p.id}`)}&listing=${encodeURIComponent(p.id)}&name=${encodeURIComponent(p.name)}&component=listings`;
-  const feedbackSec = `<section class="pg-sec"><h2>Spot an issue?</h2><p><a class="tlink" href="${A.esc(feedbackHref)}">Report a bug or suggestion for this page${A.icon("arrow-right", 18)}</a></p></section>`;
+  // Two doors (QC): wrong facts go to the listing's own fix form; a broken page opens the feedback sheet.
+  const feedbackSec = `<section class="pg-sec"><h2>Spot an issue?</h2><p><a class="tlink" href="${A.esc(fixHref(p))}">Info wrong or outdated?${A.icon("arrow-right", 18)}</a></p><p><a class="tlink" href="${A.esc(feedbackHref)}" data-open="feedback" aria-haspopup="dialog" data-fb-source="listing" data-fb-intent="bug" data-fb-component="listings" data-fb-listing-id="${A.esc(p.id)}" data-fb-listing-name="${A.esc(p.name)}">Something broken on this page?${A.icon("arrow-right", 18)}</a></p></section>`;
   const main = `<div class="pg-grid"><div class="pg-main">${hero(p)}<div class="pg-head"><h1 tabindex="-1">${A.esc(p.name)}</h1><p class="pg-meta">${A.esc(p.sportLabel || "Adaptive sports")}${location ? ` · ${A.esc(location)}` : ""}</p>${fresh(p)}</div>${actions(p)}${facts(p, now)}${about(p)}${organization(p)}${where(p)}${feedbackSec}</div>${booking(p)}</div>`;
   return {
     ...programMeta({

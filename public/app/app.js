@@ -22,6 +22,7 @@ import {
 import { ICONS } from "./icons.js";
 import { PRODUCT_LINE } from "./page-meta.js";
 import { ordinal, dayParts } from "./yearly.js";
+import * as T from "./telemetry.js";
 
 const L = window.ListingArt,
   P = window.Proto;
@@ -2303,7 +2304,7 @@ export function betaBar() {
 }
 
 export function header() {
-  return `<div class="hd"><button type="button" class="iconbtn hd-menu" data-open="menu" aria-label="Menu">${icon("menu", 24)}</button><a class="hd-brand" href="/" aria-label="Adaptive Sports Near Me, home"><img src="/app/logo.svg" alt="" width="32" height="32"><span class="hd-word" aria-hidden="true"><span>Adaptive Sports</span> <span>Near Me</span></span></a><span class="hd-grow"></span><button type="button" class="iconbtn hd-search" data-open="search" aria-label="Search">${icon("search", 22)}</button><a class="hd-add" href="/help">${icon("plus", 20)}<span>Add</span></a></div>`;
+  return `<div class="hd"><button type="button" class="iconbtn hd-menu" data-open="menu" aria-label="Menu">${icon("menu", 24)}</button><a class="hd-brand" href="/" aria-label="Adaptive Sports Near Me, home"><img src="/app/logo.svg" alt="" width="32" height="32"><span class="hd-word" aria-hidden="true"><span>Adaptive Sports</span> <span>Near Me</span></span></a><span class="hd-grow"></span><button type="button" class="iconbtn hd-search" data-open="search" aria-label="Search">${icon("search", 22)}</button><a class="iconbtn hd-fb" href="/beta-form" data-open="feedback" aria-haspopup="dialog" aria-label="Send feedback">${icon("message-square", 22)}<span>Feedback</span></a><a class="hd-add" href="/help">${icon("plus", 20)}<span>Add</span></a></div>`;
 }
 
 const nearHref = () => {
@@ -2434,15 +2435,17 @@ function setBackgroundInert(on) {
   document.body.classList.toggle("is-modal", v);
 }
 /** Traps Tab inside el, makes the page behind inert, returns release() (restores focus to the opener). */
+const TRAPS = []; // open focus traps, newest last: only the newest one handles Tab
 export function trapFocus(el) {
   const opener = document.activeElement;
   setBackgroundInert(true);
+  TRAPS.push(el);
   const items = () =>
     $$(FOCUSABLE, el).filter(
       (x) => x.offsetParent !== null || x === document.activeElement,
     );
   const onKey = (e) => {
-    if (e.key !== "Tab") return;
+    if (e.key !== "Tab" || TRAPS[TRAPS.length - 1] !== el) return;
     const f = items();
     if (!f.length) {
       e.preventDefault();
@@ -2475,6 +2478,8 @@ export function trapFocus(el) {
     if (done) return;
     done = true;
     document.removeEventListener("keydown", onKey, true);
+    const at = TRAPS.lastIndexOf(el);
+    if (at >= 0) TRAPS.splice(at, 1);
     setBackgroundInert(false);
     if (
       restore &&
@@ -2532,6 +2537,7 @@ export function showOverlay({
   document.body.classList.add("ov-open");
   const release = trapFocus(el);
   OV = { name, el, release, onClose };
+  T.crumb("sheet", name);
   return el;
 }
 /** Closes whichever overlay is open (search, sports sheet, drawer or a view's dialog).
@@ -2587,6 +2593,136 @@ export function openDrawer() {
   document.body.classList.add("ov-open", "dr-open");
   const release = trapFocus(d);
   OV = { name: "menu", el: d, release };
+  T.crumb("sheet", "menu");
+}
+
+/* ----------------------------------------------------------------------
+   Feedback sheet: its own layer above #overlay, so the map, search or listing sheet
+   the report is about stays open, with its state, underneath. While it is open the
+   layer below is inert and only this sheet takes Tab (trapFocus nests). It gets its
+   own Back step: phone Back closes it first and lands on what was under it.
+   ---------------------------------------------------------------------- */
+let FB = null, // { el, release, under, pushed, cleanup }
+  FB_SKIP = false,
+  FB_NAV = false,
+  FB_LOADING = false,
+  CFG_P = null;
+/** /api/config, asked once per page load ({} when it cannot be read). */
+export function appConfig() {
+  return (CFG_P =
+    CFG_P ||
+    fetch("/api/config", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({})));
+}
+export const trackEvent = T.trackEvent;
+export const crumb = T.crumb;
+/** A link that opens the feedback sheet (and is a plain link to /beta-form without it). */
+export function feedbackDoor(
+  label,
+  { source = "popup", intent = "", component = "", listingId = "", listingName = "", cls = "", attrs = "" } = {},
+) {
+  return `<a href="/beta-form"${cls ? ` class="${esc(cls)}"` : ""} data-open="feedback" aria-haspopup="dialog" data-fb-source="${esc(source)}"${intent ? ` data-fb-intent="${esc(intent)}"` : ""}${component ? ` data-fb-component="${esc(component)}"` : ""}${listingId ? ` data-fb-listing-id="${esc(listingId)}"` : ""}${listingName ? ` data-fb-listing-name="${esc(listingName)}"` : ""}${attrs ? " " + attrs : ""}>${esc(label)}</a>`;
+}
+function doorOf(el) {
+  const g = (k) => (el.getAttribute(k) || "").trim();
+  return {
+    source: g("data-fb-source") || "popup",
+    intent: g("data-fb-intent"),
+    component: g("data-fb-component"),
+    listingId: g("data-fb-listing-id"),
+    listingName: g("data-fb-listing-name"),
+    href: g("href") || "/beta-form",
+  };
+}
+/** What a report carries, captured before the sheet opens (telemetry.js snapshot). */
+function feedbackContext(door) {
+  const { path, query } = parseLoc();
+  const view = CUR ? CUR.name : "";
+  let listing = null;
+  if (door.listingId) listing = { id: door.listingId, name: door.listingName };
+  else if (CUR && (view === "program" || view === "program-detail") && CUR.ctx.params.id) {
+    const h = $("#main h1");
+    listing = { id: CUR.ctx.params.id, name: h ? h.textContent.trim() : "" };
+  }
+  return T.snapshot({
+    route: { path, view, tpl: CUR ? CUR.tpl : "", query },
+    listing,
+  });
+}
+export async function openFeedback(door = {}) {
+  if (FB || FB_LOADING) return;
+  const ctx = feedbackContext(door); // before anything changes on screen
+  const view = CUR ? CUR.name : "";
+  FB_LOADING = true;
+  let mod, cfg;
+  try {
+    [mod, , cfg] = await Promise.all([
+      import("./views/feedback-sheet.js"),
+      loadCss("feedback-sheet"),
+      Promise.race([
+        appConfig(),
+        new Promise((r) => setTimeout(() => r({}), 1500)),
+      ]),
+    ]);
+  } catch (e) {
+    console.error(e);
+    FB_LOADING = false;
+    // The sheet's code did not load: the door is a link to the full form.
+    if (OV) closeOverlay({ restore: false, mode: "nav" });
+    nav(door.href || "/beta-form");
+    return;
+  }
+  FB_LOADING = false;
+  if (FB) return;
+  const host = $("#feedback-overlay");
+  host.innerHTML = `<div class="fb-scrim" data-fb-close></div><div class="fb-sheet" role="dialog" aria-modal="true" aria-labelledby="fb-h"></div>`;
+  const el = $(".fb-sheet", host);
+  let cleanup = null;
+  try {
+    cleanup = mod.mount(el, { door, ctx, config: cfg || {}, view });
+  } catch (e) {
+    console.error(e);
+    host.innerHTML = "";
+    nav(door.href || "/beta-form");
+    return;
+  }
+  // Whatever is open underneath (map, search, menu) sits still and out of reach.
+  const under = ["overlay", "drawer", "drawer-scrim"]
+    .map((id) => document.getElementById(id))
+    .filter(Boolean)
+    .map((n) => [n, n.inert]);
+  for (const [n] of under) n.inert = true;
+  document.body.classList.add("fb-open");
+  const release = trapFocus(el);
+  FB = { el, release, under, pushed: false, cleanup };
+  history.pushState({ asnmSheet: "feedback" }, "", location.href);
+  FB.pushed = true;
+  T.trackEvent("fb_open", { source: door.source || "popup", intent: door.intent || "" });
+}
+/** mode: "dismiss" (closed by hand: its Back step goes too), "nav" (a link from inside it
+    reuses the step), "pop" (Back already left it), "gone" (the page changed under it). */
+export function closeFeedback({ restore = true, mode = "dismiss" } = {}) {
+  if (!FB) return;
+  const f = FB;
+  FB = null;
+  if (f.pushed && mode === "dismiss") {
+    if (history.state && history.state.asnmSheet === "feedback") {
+      FB_SKIP = true;
+      history.back();
+    }
+  } else if (f.pushed && mode === "nav") FB_NAV = true;
+  if (f.cleanup)
+    try {
+      f.cleanup();
+    } catch (e) {
+      console.warn(e);
+    }
+  const host = $("#feedback-overlay");
+  if (host) host.innerHTML = "";
+  document.body.classList.remove("fb-open");
+  for (const [n, was] of f.under) n.inert = was;
+  f.release({ restore });
 }
 
 function installDrawerSwipes() {
@@ -2616,7 +2752,7 @@ function installDrawerSwipes() {
   document.addEventListener(
     "touchend",
     (e) => {
-      if (!start || !mobile() || e.changedTouches.length !== 1) {
+      if (!start || !mobile() || e.changedTouches.length !== 1 || FB) {
         start = null;
         return;
       }
@@ -2836,7 +2972,7 @@ function matchRoute(path) {
         break;
       }
     }
-    if (ok) return { name, params };
+    if (ok) return { name, params, tpl: pat };
   }
   return null;
 }
@@ -2852,6 +2988,15 @@ export function nav(href, { replace = false } = {}) {
   const to = appHref(href);
   if (!to) {
     if (href) location.href = href;
+    return;
+  }
+  // A link followed from the feedback sheet reuses the sheet's Back step.
+  if (FB_NAV) {
+    FB_NAV = false;
+    PENDING = true;
+    if (replace) REPLACING = true;
+    history.replaceState(null, "", to);
+    render();
     return;
   }
   // A link followed from a sheet takes over the sheet's Back step instead of adding one.
@@ -2939,7 +3084,7 @@ function loadError() {
       : "Something went wrong on our side. Try again in a moment.";
   return {
     title: "We couldn't load this page · Adaptive Sports Near Me",
-    html: `<section class="nf"><h1 tabindex="-1">We couldn't load this page</h1><p>${why}</p><div class="btns"><button type="button" class="btn btn--ink" data-retry>${icon("refresh-cw", 20)}<span>Try again</span></button>${btn("Go to the home page", "/", "line")}</div></section>`,
+    html: `<section class="nf"><h1 tabindex="-1">We couldn't load this page</h1><p>${why}</p><div class="btns"><button type="button" class="btn btn--ink" data-retry>${icon("refresh-cw", 20)}<span>Try again</span></button>${btn("Go to the home page", "/", "line")}</div><p class="nf-report">${feedbackDoor("Report this problem", { source: "error", intent: "bug", cls: "tlink" })}</p></section>`,
   };
 }
 
@@ -2988,6 +3133,10 @@ async function handleOverlays(ctx) {
         where && where.state
           ? where.state
           : (ctx.params.st || "").toUpperCase();
+      if (!MAP_OPEN) {
+        T.crumb("map", "open");
+        T.trackEvent("map_open", {});
+      }
       MAP_OPEN = true;
       await MAP_MOD.openMap(ctx, {
         where,
@@ -3000,6 +3149,7 @@ async function handleOverlays(ctx) {
     }
   } else if (MAP_OPEN && MAP_MOD) {
     MAP_OPEN = false;
+    T.crumb("map", "close");
     try {
       MAP_MOD.closeMap();
     } catch (e) {
@@ -3048,6 +3198,8 @@ async function render({ force = false } = {}) {
   const seq = ++SEQ;
   const m = matchRoute(path);
   const name = m ? m.name : null;
+  if (CUR && CUR.path === path) T.filterCrumbs(CUR.query, query);
+  else T.crumb("nav", m ? m.tpl : path === "/" ? "/" : "not-found");
   let data = null,
     mod = null,
     failed = false;
@@ -3090,6 +3242,7 @@ async function render({ force = false } = {}) {
     CLEANUP = null;
   }
   if (OV) closeOverlay({ restore: false, mode: "nav" });
+  if (FB) closeFeedback({ restore: false, mode: "gone" });
 
   BAR_HREF = null; // only a bar rendered on this page may hand its links to the sports sheet
   const ctx = {
@@ -3105,6 +3258,7 @@ async function render({ force = false } = {}) {
   if (failed) {
     out = loadError();
     mod = null;
+    T.noteError(`The page could not load (${ctx.name})`);
   } else {
     try {
       out = mod ? await mod.render(ctx) : notFound();
@@ -3142,7 +3296,7 @@ async function render({ force = false } = {}) {
   $("#rail").innerHTML = `<div class="rail-in">${drawerList(ACTIVE)}</div>`;
   refreshChrome();
 
-  CUR = { hash, path, query, name: ctx.name, ctx };
+  CUR = { hash, path, query, name: ctx.name, tpl: m ? m.tpl : "", ctx };
   if (mod && mod.mount) {
     try {
       const c = mod.mount(main, ctx);
@@ -3153,6 +3307,7 @@ async function render({ force = false } = {}) {
   }
   centerBars(main);
   setupSticky(main);
+  if ($("[data-search-zero]", main)) T.trackEvent("search_zero", { view: ctx.name });
 
   history.scrollRestoration = "manual";
   const moreKey = "asnm.more." + hash,
@@ -3874,6 +4029,16 @@ async function runSuggest(input) {
 }
 
 function boot() {
+  T.installTelemetry();
+  appConfig().then((cfg) => T.initAnalytics(cfg));
+  // The feedback sheet's own layer, above #overlay (app.css #feedback-overlay).
+  if (!$("#feedback-overlay")) {
+    const fo = document.createElement("div");
+    fo.id = "feedback-overlay";
+    const ov = $("#overlay");
+    if (ov) ov.insertAdjacentElement("afterend", fo);
+    else document.body.appendChild(fo);
+  }
   // Persistent drawer (hidden + inert when closed).
   const dr = document.createElement("div");
   dr.innerHTML = `<div id="drawer-scrim" class="dr-scrim" data-close></div><div id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-h" hidden><div class="dr-head"><h2 id="dr-h" class="sr" tabindex="-1">Menu</h2><a href="/" class="dr-logo" aria-label="Adaptive Sports Near Me, home"><img src="/app/logo.svg" alt="" width="32" height="32"><span class="dr-word" aria-hidden="true">Adaptive Sports Near Me</span></a><button type="button" class="iconbtn dr-close" data-close aria-label="Close">${icon("x", 24)}</button></div><nav class="dr-list" aria-label="Menu"></nav></div>`;
@@ -3912,15 +4077,18 @@ function boot() {
       refreshChrome(true);
       return;
     }
-    const fbLink = t.closest("[data-feedback-link]");
-    if (fbLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    if (FB && t.closest("[data-fb-close]")) {
       e.preventDefault();
-      const from = here();
-      nav(
-        from && !from.startsWith("/beta-form")
-          ? `/beta-form?from=${encodeURIComponent(from)}`
-          : "/beta-form",
-      );
+      closeFeedback();
+      return;
+    }
+    // A feedback door opens the pop-up over the page; a modified click opens /beta-form as a link.
+    const fbDoor = t.closest('[data-open="feedback"], [data-feedback-link]');
+    if (fbDoor) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0)
+        return;
+      e.preventDefault();
+      openFeedback(doorOf(fbDoor));
       return;
     }
     if (t.closest("[data-retry]")) {
@@ -4156,6 +4324,8 @@ function boot() {
           : null;
       if (to) {
         e.preventDefault();
+        if (FB && a.closest("#feedback-overlay"))
+          closeFeedback({ restore: false, mode: "nav" });
         if (a.hasAttribute("data-replace")) {
           if (closeAfter) closeOverlay({ restore: false, mode: "nav" });
           nav(to, { replace: true });
@@ -4260,6 +4430,11 @@ function boot() {
         return;
       }
     }
+    if (e.key === "Escape" && FB) {
+      e.preventDefault();
+      closeFeedback();
+      return;
+    }
     if (e.key === "Escape" && OV) {
       e.preventDefault();
       closeOverlay();
@@ -4281,6 +4456,14 @@ function boot() {
     );
   }
   window.addEventListener("popstate", () => {
+    if (FB_SKIP) {
+      FB_SKIP = false;
+      return;
+    } // our own step back after the feedback sheet closed
+    if (FB) {
+      closeFeedback({ mode: "pop" });
+      return;
+    } // Back closes the feedback sheet first; the map, sheet or page under it stays
     if (SKIP_POP) {
       SKIP_POP = false;
       return;

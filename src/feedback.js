@@ -267,7 +267,9 @@ export function validateContext(raw) {
     if (!k) return null;
     let val = c.v === undefined || c.v === null ? undefined : scrubText(c.v, 80);
     // Audience/disability filter changes are recorded only as "changed".
-    if (SENSITIVE_TEXT_RE.test(k) || (val && SENSITIVE_TEXT_RE.test(val))) val = "changed";
+    // The pop-up's own marker ("audience=changed") is kept as is: it names no value.
+    if (SENSITIVE_TEXT_RE.test(k) || (val && SENSITIVE_TEXT_RE.test(val)))
+      val = val === "audience=changed" ? val : "changed";
     return compact({ t: ctxTime(c.t), k, v: val });
   });
   if (crumbs) out.crumbs = crumbs;
