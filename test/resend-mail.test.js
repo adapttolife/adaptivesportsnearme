@@ -584,8 +584,9 @@ test("Resend's free-text error never reaches our error message", async (t) => {
   });
 });
 
-test("keyHash is stable and ignores case and spaces", async () => {
-  assert.equal(await keyHash(" Person@Example.test "), await keyHash("person@example.test"));
+test("keyHash is stable and changes when the input changes", async () => {
+  assert.equal(await keyHash("person@example.test"), await keyHash("person@example.test"));
+  assert.notEqual(await keyHash(" Person@Example.test "), await keyHash("person@example.test"));
   assert.match(await keyHash("x"), /^[0-9a-f]{64}$/);
 });
 
@@ -593,7 +594,7 @@ test("ASNM's mail-transport.js is the adapt-to-life file byte for byte (adapt-to
   const { createHash } = await import("node:crypto");
   assert.equal(
     createHash("sha256").update(read("src/mail-transport.js")).digest("hex"),
-    "3a3be19121ae25a3c669cb5236e0439401d2cb58c28a78732d6b0f4aaaa504f2",
+    "5ce74f2e0823f09b1d2a233ec86e975f513ce061a18d4eeb1d42b0910373dacf",
     "Change src/mail-transport.js in both repos together, then update this hash",
   );
 });

@@ -12,7 +12,8 @@ import {
 } from "../src/analytics-proxy.js";
 import { validateContext } from "../src/feedback.js";
 
-const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const read = (p) =>
+  readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const APP = read("public/app/app.js");
 const CSS = read("public/app/app.css");
 const SHEET = read("public/app/views/feedback-sheet.js");
