@@ -27,6 +27,11 @@
   overflow-wrap: break-word;
 }
 
+/* Feedback about the map opens over it, so the map keeps its place underneath. */
+.v-map .mp-fb {
+  margin-left: auto;
+}
+
 @media (min-width: 768px) {
   .v-map .mp-top {
     padding-left: 16px;

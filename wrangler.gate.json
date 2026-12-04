@@ -2,6 +2,7 @@
 	"name": "asnm-gate",
 	"account_id": "1d08b2fb0d19775b304a616ab3d4a48f",
 	"main": "src/signup-gate.js",
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"compatibility_date": "2026-06-26",
 	"workers_dev": true,
 	"preview_urls": true,
@@ -17,7 +18,10 @@
 	],
 	"vars": {
 		"ENV_NAME": "production",
-		"MAIL_TRANSPORT": "gmail",
+		"MAIL_TRANSPORT": "resend",
+		"MAIL_FROM": "Adaptive Sports Near Me <hello@mail.adaptivesportsnearme.com>",
+		"MAIL_FROM_DOMAINS": "mail.adaptivesportsnearme.com",
+		"RESEND_TOPIC_ID": "9310c098-509b-49f6-b019-426e6ab5fd11",
 		"GMAIL_FROM": "hello@adaptivesportsnearme.com",
 		"REQUIRE_FORM_LIMITER": "true",
 		"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a"
@@ -35,6 +39,14 @@
 			"namespace_id": "1001",
 			"simple": {
 				"limit": 6,
+				"period": 60
+			}
+		},
+		{
+			"name": "VOTE_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 20,
 				"period": 60
 			}
 		}

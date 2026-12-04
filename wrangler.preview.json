@@ -1,6 +1,7 @@
 {
 	"name": "adaptivesportsnearme",
 	"main": "src/staging.js",
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	"workers_dev": true,
 	"preview_urls": true,
 	"routes": [],
@@ -14,10 +15,16 @@
 	"vars": {
 		"ENV_NAME": "staging",
 		"PRELAUNCH": "false",
-		"MAIL_TRANSPORT": "gmail",
+		"MAIL_TRANSPORT": "resend",
+		"MAIL_FROM": "Adaptive Sports Near Me <hello@mail.adaptivesportsnearme.com>",
+		"MAIL_FROM_DOMAINS": "mail.adaptivesportsnearme.com",
+		"RESEND_TOPIC_ID": "9310c098-509b-49f6-b019-426e6ab5fd11",
+		"MAIL_ALLOW": "hello@adapttolife.org,@adaptivesportsnearme.com,@adapttolife.org,@faisaln.com",
 		"GMAIL_FROM": "hello@adaptivesportsnearme.com",
 		"REQUIRE_FORM_LIMITER": "true",
-		"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a"
+		"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a",
+		"UMAMI_HOST": "",
+		"UMAMI_WEBSITE_ID": ""
 	},
 	"d1_databases": [
 		{
@@ -49,6 +56,14 @@
 			"namespace_id": "1001",
 			"simple": {
 				"limit": 6,
+				"period": 60
+			}
+		},
+		{
+			"name": "VOTE_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 20,
 				"period": 60
 			}
 		}

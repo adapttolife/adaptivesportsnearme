@@ -342,10 +342,27 @@ function links(p, isManager = false) {
   const runSub = p.verified
     ? "Update your listing."
     : "Confirm your listing to get the Verified check.";
+  // Two doors (QC): wrong facts go to the listing's own fix form; a broken page opens the
+  // feedback sheet over this page with the listing filled in (a plain link without it).
+  const feedbackHref = `/beta-form?from=${enc(`/organizations/${p.id}`)}&listing=${enc(p.id)}&name=${enc(p.name)}&component=listings`;
+  const feedbackRow =
+    row(
+      `/update/${p.id}?fix=1`,
+      "pencil",
+      "Info wrong or outdated?",
+      "Suggest a fix to this listing's details.",
+    ) +
+    row(
+      feedbackHref,
+      "wrench",
+      "Something broken on this page?",
+      "Tell us, with a screenshot if you like.",
+      `data-open="feedback" aria-haspopup="dialog" data-fb-source="listing" data-fb-intent="bug" data-fb-component="listings" data-fb-listing-id="${A.esc(p.id)}" data-fb-listing-name="${A.esc(p.name)}"`,
+    );
   if (isManager)
-    return `<ul class="pg-links">${row(`/manage/organizations/${p.id}`, "building-2", "Manage your organization")}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
+    return `<ul class="pg-links">${row(`/manage/organizations/${p.id}`, "building-2", "Manage your organization")}${feedbackRow}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
   // "Something's wrong?" sits beside Visit website now; this list keeps the organization's own door.
-  return `<ul class="pg-links">${row(`/update/${p.id}?rel=run`, "badge-check", "I'm with this organization", runSub)}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
+  return `<ul class="pg-links">${row(`/update/${p.id}?rel=run`, "badge-check", "I'm with this organization", runSub)}${feedbackRow}${row(`/organizations/${p.id}?share=1`, "share", "Share", "", 'data-poster="links"')}</ul>`;
 }
 
 /* ---------- More of this sport, from the listing's own city (6.8.9) ---------- */

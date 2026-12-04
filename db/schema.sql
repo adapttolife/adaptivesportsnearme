@@ -53,6 +53,58 @@ CREATE TABLE IF NOT EXISTS events (
 , program_id TEXT, recap_url TEXT);
 CREATE INDEX IF NOT EXISTS events_program_idx ON events (program_id, starts_at);
 
+CREATE TABLE IF NOT EXISTS grant_discovery_pairs (
+  sport_key TEXT NOT NULL REFERENCES sports(sport_key),
+  area_kind TEXT NOT NULL CHECK (area_kind IN ('county', 'city', 'state')),
+  area_id TEXT NOT NULL,
+  area_name TEXT NOT NULL,
+  state TEXT,
+  county TEXT,
+  city TEXT,
+  lock_token TEXT,
+  locked_at TEXT,
+  lock_expires_at TEXT,
+  last_scraped_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (sport_key, area_kind, area_id)
+);
+CREATE INDEX IF NOT EXISTS grant_discovery_pairs_available_idx
+  ON grant_discovery_pairs (area_kind, lock_expires_at, last_scraped_at);
+
+CREATE TABLE IF NOT EXISTS event_discovery_pairs (
+  sport_key TEXT NOT NULL REFERENCES sports(sport_key),
+  area_kind TEXT NOT NULL CHECK (area_kind IN ('county', 'city', 'state')),
+  area_id TEXT NOT NULL,
+  area_name TEXT NOT NULL,
+  state TEXT,
+  county TEXT,
+  city TEXT,
+  lock_token TEXT,
+  locked_at TEXT,
+  lock_expires_at TEXT,
+  last_scraped_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (sport_key, area_kind, area_id)
+);
+CREATE INDEX IF NOT EXISTS event_discovery_pairs_available_idx
+  ON event_discovery_pairs (area_kind, lock_expires_at, last_scraped_at);
+
+CREATE TABLE IF NOT EXISTS event_entity_discovery (
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('organization', 'program')),
+  entity_id TEXT NOT NULL,
+  lock_token TEXT,
+  locked_at TEXT,
+  lock_expires_at TEXT,
+  last_scraped_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (entity_type, entity_id)
+);
+CREATE INDEX IF NOT EXISTS event_entity_discovery_available_idx
+  ON event_entity_discovery (entity_type, lock_expires_at, last_scraped_at);
+
 CREATE TABLE IF NOT EXISTS organization_activity (
   id              TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
@@ -105,6 +157,10 @@ CREATE TABLE IF NOT EXISTS grants (
   created_at           TEXT NOT NULL,
   updated_at           TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS grants_name_dedupe_idx
+  ON grants (lower(trim(name)));
+CREATE INDEX IF NOT EXISTS grants_source_url_dedupe_idx
+  ON grants (lower(trim(source_url)));
 
 CREATE TABLE IF NOT EXISTS lane_cursors (
   lane                 TEXT PRIMARY KEY,
@@ -402,7 +458,8 @@ CREATE TABLE IF NOT EXISTS beta_testers (
   phone TEXT,
   enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  last_seen_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS beta_login_tokens (
@@ -470,3 +527,97 @@ CREATE TABLE IF NOT EXISTS blog_posts (
 
 CREATE INDEX IF NOT EXISTS blog_posts_public_idx
   ON blog_posts (status, is_public, publish_at DESC);
+
+CREATE TABLE IF NOT EXISTS feedback_items (
+  id TEXT PRIMARY KEY,
+  ticket_code TEXT NOT NULL UNIQUE,
+  item_type TEXT NOT NULL CHECK (item_type IN ('bug', 'enhancement')),
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new'
+    CHECK (status IN ('new', 'open', 'in_progress', 'complete', 'closed', 'wont_fix')),
+  priority TEXT NOT NULL DEFAULT 'medium'
+    CHECK (priority IN ('critical', 'high', 'medium', 'low')),
+  severity TEXT NOT NULL DEFAULT 'medium'
+    CHECK (severity IN ('critical', 'high', 'medium', 'low')),
+  reported_by_email TEXT,
+  reported_by_name TEXT NOT NULL DEFAULT '',
+  assigned_to TEXT,
+  component TEXT NOT NULL DEFAULT 'other',
+  environment TEXT NOT NULL DEFAULT 'production',
+  page_url TEXT,
+  listing_id TEXT,
+  listing_name TEXT,
+  browser_device TEXT,
+  reproduction_steps TEXT,
+  expected_result TEXT,
+  actual_result TEXT,
+  video_url TEXT,
+  root_cause TEXT,
+  resolution TEXT,
+  release_version TEXT NOT NULL DEFAULT '',
+  fix_version TEXT,
+  clickup_task_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  resolved_at TEXT,
+  closed_at TEXT,
+  intent TEXT NOT NULL DEFAULT 'bug',
+  source TEXT,
+  context_json TEXT,
+  reporter_kind TEXT NOT NULL DEFAULT 'tester',
+  build_id TEXT,
+  is_public INTEGER NOT NULL DEFAULT 0,
+  public_title TEXT,
+  public_note TEXT,
+  planned_at TEXT,
+  vote_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS feedback_items_created_idx
+  ON feedback_items (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS feedback_items_status_idx
+  ON feedback_items (status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS feedback_items_listing_idx
+  ON feedback_items (listing_id);
+
+CREATE TABLE IF NOT EXISTS feedback_attachments (
+  attachment_id TEXT PRIMARY KEY,
+  bug_id TEXT NOT NULL REFERENCES feedback_items(id) ON DELETE CASCADE,
+  file_name TEXT NOT NULL,
+  original_file_name TEXT NOT NULL,
+  file_type TEXT NOT NULL,
+  file_size_bytes INTEGER NOT NULL,
+  storage_path TEXT,
+  file_hash TEXT NOT NULL,
+  description TEXT,
+  uploaded_by TEXT,
+  uploaded_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS feedback_attachments_bug_idx
+  ON feedback_attachments (bug_id);
+
+CREATE INDEX IF NOT EXISTS feedback_items_public_idx
+  ON feedback_items (is_public, status, vote_count DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS feedback_votes (
+  item_id TEXT NOT NULL REFERENCES feedback_items(id) ON DELETE CASCADE,
+  voter_key TEXT NOT NULL,
+  voter_kind TEXT NOT NULL DEFAULT 'tester',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, voter_key)
+);
+
+CREATE TABLE IF NOT EXISTS feedback_watchers (
+  item_id TEXT NOT NULL REFERENCES feedback_items(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  verified_at TEXT,
+  token_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  notified_at TEXT,
+  unsubscribed_at TEXT,
+  PRIMARY KEY (item_id, email)
+);

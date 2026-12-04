@@ -6,14 +6,17 @@ import app from "../src/index.js";
 import staging from "../src/staging.js";
 const load = (p) =>
   JSON.parse(readFileSync(new URL("../" + p, import.meta.url), "utf8"));
-test("staging versions target the same Worker with isolated databases and no cron handler", () => {
+test("staging previews and configs target the same Worker with isolated databases and no cron handler", () => {
   const app = load("wrangler.json"),
     preview = load("wrangler.preview.json"),
     gateConfig = load("wrangler.gate.json");
-  for (const target of [app.env.staging, preview]) {
-    assert.equal(target.name, app.name);
-    assert.deepEqual(target.routes, []);
-    assert.deepEqual(target.triggers.crons, []);
+  assert.ok(app.previews, "wrangler.json must define a previews block for wrangler preview");
+  assert.deepEqual(
+    Object.keys(app.previews).sort(),
+    ["d1_databases", "observability", "ratelimits", "send_email", "vars"],
+  );
+  assert.deepEqual(app.previews.observability, app.observability);
+  for (const target of [app.previews, app.env.staging, preview]) {
     assert.deepEqual(
       target.d1_databases,
       ["DB", "INTAKE"].map((binding) => ({
@@ -31,19 +34,66 @@ test("staging versions target the same Worker with isolated databases and no cro
     }
     assert.deepEqual(target.send_email, app.send_email);
     assert.deepEqual(target.ratelimits, app.ratelimits);
+    // Staging differs from production only by name, the directory gate and the
+    // mail allow list: staging mails only team addresses.
     assert.deepEqual(target.vars, {
       ...app.vars,
       ENV_NAME: "staging",
       PRELAUNCH: "false",
+      MAIL_ALLOW:
+        "hello@adapttolife.org,@adaptivesportsnearme.com,@adapttolife.org,@faisaln.com",
+      // Page counts are production's alone: staging never counts into production's Umami.
+      UMAMI_HOST: "",
+      UMAMI_WEBSITE_ID: "",
     });
+  }
+  for (const target of [app.env.staging, preview]) {
+    assert.equal(target.name, app.name);
+    assert.deepEqual(target.routes, []);
+    assert.deepEqual(target.triggers.crons, []);
     assert.equal(target.main, "src/staging.js");
   }
+  // Build tag for /api/config, page meta and feedback build_id.
+  for (const config of [app, app.env.staging, preview, gateConfig, load("wrangler.dev.json")]) {
+    assert.deepEqual(config.version_metadata, { binding: "CF_VERSION_METADATA" });
+  }
+  // Custom-domain Preview routing stays on adaptivesportsnearme.com; never add
+  // a production route for staging.adaptivesportsnearme.com.
+  assert.deepEqual(app.routes, [
+    {
+      pattern: "adaptivesportsnearme.com",
+      custom_domain: true,
+      previews_enabled: true,
+    },
+    {
+      pattern: "www.adaptivesportsnearme.com",
+      custom_domain: true,
+    },
+  ]);
   assert.deepEqual(Object.keys(staging), ["fetch"]);
   assert.equal(app.name, "adaptivesportsnearme");
   assert.equal(gateConfig.name, "asnm-gate");
   assert.equal(gateConfig.main, "src/signup-gate.js");
-  assert.equal(preview.vars.MAIL_TRANSPORT, "gmail");
-  assert.equal(gateConfig.vars.MAIL_TRANSPORT, "gmail");
+  assert.equal(app.previews.vars.MAIL_TRANSPORT, "resend");
+  assert.equal(preview.vars.MAIL_TRANSPORT, "resend");
+  assert.equal(gateConfig.vars.MAIL_TRANSPORT, "resend");
+  assert.equal(app.vars.MAIL_ALLOW, undefined);
+  // First-party Umami (src/analytics-proxy.js): production names it, every other config leaves it empty.
+  assert.equal(app.vars.UMAMI_HOST, "https://analytics.adaptivesportsnearme.com");
+  assert.equal(app.vars.UMAMI_WEBSITE_ID, "f8135ae5-03e3-439a-82d7-17799fb09dab");
+  for (const config of [app.env.staging, preview, load("wrangler.dev.json")]) {
+    assert.equal(config.vars.UMAMI_HOST, "");
+    assert.equal(config.vars.UMAMI_WEBSITE_ID, "");
+  }
+  assert.equal(gateConfig.vars.UMAMI_HOST, undefined);
+  assert.equal(gateConfig.vars.MAIL_ALLOW, undefined);
+  // Community feedback "Me too" votes have their own per-IP limiter in every config.
+  for (const config of [app, app.env.staging, preview, gateConfig, load("wrangler.dev.json")]) {
+    assert.deepEqual(
+      config.ratelimits.find((r) => r.name === "VOTE_LIMITER"),
+      { name: "VOTE_LIMITER", namespace_id: "1002", simple: { limit: 20, period: 60 } },
+    );
+  }
   // F-017: the maintenance lanes fetch website URLs from anonymous drafts.
   // Their crons stay off until the lanes fetch only reviewed or claimed orgs.
   assert.deepEqual(app.triggers.crons, []);
@@ -131,6 +181,7 @@ test("staging alias accepts staging-configured requests but blocks production-co
       { method: "POST", body: "em=person%40example.test" },
     );
   for (const config of [
+    load("wrangler.json").previews,
     load("wrangler.json").env.staging,
     load("wrangler.preview.json"),
   ]) {
@@ -175,6 +226,7 @@ test("remote development connects only to staging D1 and keeps production config
   assert.match(scripts["dev:local"], /--local/);
   assert.match(
     scripts["deploy:staging"],
-    /versions upload.*--preview-alias staging/,
+    /wrangler@4 preview src\/staging\.js --config wrangler\.json --name staging/,
   );
+  assert.doesNotMatch(scripts["deploy:staging"], /versions upload|\bdeploy\b/);
 });

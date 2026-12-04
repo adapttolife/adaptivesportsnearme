@@ -196,6 +196,10 @@ function textColour(sel, media, theme) {
 // of these was measured in a browser in both themes; the reason says what is behind it.
 const SEEN_IN_BROWSER = new Map([
   [
+    "app.css .ec-body *",
+    "fixed dark text is drawn on the event card's runtime colour surface",
+  ],
+  [
     "views/home.css .v-home .hb .wf-label",
     "drawn over the field, which is --paper in both themes",
   ],

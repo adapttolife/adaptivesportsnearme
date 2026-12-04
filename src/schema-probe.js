@@ -8,6 +8,16 @@
 // lights up within minutes after, without a redeploy. A database that has the
 // migration pays nothing extra.
 
+// Feature keys for newerOrOlder(), named after the migration that adds what they need.
+export const SCHEMA_FEATURES = Object.freeze({
+  // 0030_feedback_community.sql: feedback_items intent/source/context_json/reporter_kind/
+  // build_id/is_public/public_title/public_note/planned_at/vote_count, feedback_votes,
+  // feedback_watchers.
+  feedbackCommunity: "0030:feedback-community",
+  // 0030_feedback_community.sql: beta_testers.last_seen_at.
+  betaLastSeen: "0030:beta-last-seen",
+});
+
 const MISSING = new WeakMap(); // db -> Map(key -> when it was found missing)
 const RECHECK_MS = 5 * 60 * 1000;
 

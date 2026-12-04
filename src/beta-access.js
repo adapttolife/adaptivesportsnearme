@@ -5,6 +5,7 @@ import {
   verifyProfileCookie,
 } from "./profile.js";
 import { isAdminEmail } from "./admin-access.js";
+import { newerOrOlder, SCHEMA_FEATURES } from "./schema-probe.js";
 
 export const BETA_COOKIE_NAME = "asnm_beta";
 const SESSION_SECONDS = 60 * 60 * 24 * 5;
@@ -121,6 +122,54 @@ export async function readBetaSession(request, db, secret) {
   return row && (await isBetaTester(db, row.email))
     ? { id, email: row.email }
     : null;
+}
+
+// db -> Map(email -> UTC day last stamped), so a busy tester costs no query after the first.
+const LAST_SEEN = new WeakMap();
+
+/**
+ * Stamp beta_testers.last_seen_at at most once per UTC day per tester. Meant for
+ * ctx.waitUntil (0ms added latency). Never throws; before migration 0030 adds the
+ * column it does nothing.
+ */
+export async function touchBetaTesterLastSeen(db, email, at = new Date()) {
+  const valid = validEmail(email);
+  if (!db || !valid) return false;
+  const iso = at instanceof Date ? at.toISOString() : String(at);
+  const day = iso.slice(0, 10);
+  const key = valid.toLowerCase();
+  let seen = LAST_SEEN.get(db);
+  if (!seen) {
+    seen = new Map();
+    LAST_SEEN.set(db, seen);
+  }
+  if (seen.get(key) === day) return false;
+  try {
+    const changed = await newerOrOlder(
+      db,
+      SCHEMA_FEATURES.betaLastSeen,
+      async () => {
+        const res = await db
+          .prepare(
+            `UPDATE beta_testers SET last_seen_at = ?
+             WHERE email = ? COLLATE NOCASE
+               AND (last_seen_at IS NULL OR substr(last_seen_at, 1, 10) <> ?)`,
+          )
+          .bind(iso, valid, day)
+          .run();
+        seen.set(key, day);
+        if (seen.size > 5000) seen.clear();
+        return Number(res?.meta?.changes || 0) > 0;
+      },
+      async () => false,
+    );
+    return changed;
+  } catch (err) {
+    console.error("beta last-seen update failed", {
+      reason: err instanceof Error ? err.message : "unknown",
+    });
+    return false;
+  }
 }
 
 export async function listBetaTesters(db) {

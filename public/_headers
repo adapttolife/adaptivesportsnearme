@@ -73,3 +73,13 @@
 
 /manifest.json
   Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
+# Beta front door styles, script and impasto art.
+/beta/beta-landing.css
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
+/beta/beta-landing.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
+/beta/art/*
+  Cache-Control: public, max-age=2592000

@@ -281,6 +281,7 @@ export async function openMap(ctx, opts = {}) {
   const html = `<div class="mp-top">
   <button type="button" class="iconbtn mp-x" data-close aria-label="Close">${A.icon("x", 24)}</button>
   <h2 id="mp-h">${A.esc(title)}</h2>
+  <a class="iconbtn mp-fb" href="/beta-form" data-open="feedback" aria-haspopup="dialog" data-fb-source="map" data-fb-intent="bug" data-fb-component="map" aria-label="Send feedback about the map">${A.icon("message-square", 22)}</a>
 </div>
 ${swN ? `<div class="mp-strip"><button type="button" class="mp-sw" data-mp-sw aria-label="Across ${A.esc(ST)}, no single city listed: ${swN} ${swN === 1 ? "listing" : "listings"}">${A.stateOutline(state, { size: 32, fill: true })}<span class="mp-swt" aria-hidden="true"><span class="mp-sw-long">Across ${A.esc(ST)}, no single city listed</span><span class="mp-sw-short">No single city listed</span></span><b class="mp-swn num" aria-hidden="true">${swN}</b>${A.icon("chevron-right", 20)}</button></div>` : ""}
 <div class="mp-stage">
@@ -329,7 +330,8 @@ function fail(s) {
   const st = s.el.querySelector(".mp-status");
   const stage = s.el.querySelector(".mp-stage");
   stage.classList.add("is-failed");
-  st.innerHTML = `<span class="mp-fail-t">The map could not load. Your results are still in the list.</span><button type="button" class="btn btn--ink" data-close>Back to the list</button>`;
+  st.innerHTML = `<span class="mp-fail-t">The map could not load. Your results are still in the list.</span><button type="button" class="btn btn--ink" data-close>Back to the list</button>${A.feedbackDoor("Report this problem", { source: "map", intent: "bug", component: "map", cls: "tlink mp-report" })}`;
+  A.noteError("The map could not load");
   const b = st.querySelector("button");
   if (b) b.focus();
 }
