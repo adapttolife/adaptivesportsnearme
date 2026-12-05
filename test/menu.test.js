@@ -185,3 +185,33 @@ test("both footers say what the site does and credit Adapt To Life the same way"
     );
   }
 });
+
+// Instagram (2026-12-04): all three footers (the app, the blog and the beta front door)
+// invite people to follow Adapt To Life on Instagram, in one line, with no money ask.
+test("all three footers link Adapt To Life's Instagram and ask for no money", () => {
+  const link =
+    'Follow along on <a href="https://www.instagram.com/adapt_to_life_org/" target="_blank" rel="noopener">Instagram</a>.';
+  const betaLanding = read("src/beta-landing.js");
+  const betaFooter = betaLanding.slice(
+    betaLanding.indexOf('<footer class="beta-foot">'),
+    betaLanding.indexOf("</footer>", betaLanding.indexOf('<footer class="beta-foot">')),
+  );
+  const blog = read("src/site-chrome.js");
+  const blogFooter = blog.slice(blog.indexOf("export function footerHtml()"));
+  for (const [name, src] of [
+    ["app", footer],
+    ["blog", blogFooter],
+    ["beta front door", betaFooter],
+  ]) {
+    assert.ok(src.length > 0, `the ${name} footer is found`);
+    assert.equal(src.split(link).length - 1, 1, `the ${name} footer links Instagram once`);
+    assert.doesNotMatch(
+      src,
+      /donat|give now|\bgive\b|support us|fundrais|\$\d|chip in/i,
+      `the ${name} footer asks for no money`,
+    );
+  }
+  // The app footer keeps its fine print alongside the new line.
+  for (const part of ["© 2026", '<a href="/privacy">Privacy</a>', '<a href="/terms">Terms</a>', "v0.9.0-beta", '"Community feedback", "/feedback"'])
+    assert.ok(footer.includes(part), `the app footer keeps ${part}`);
+});
