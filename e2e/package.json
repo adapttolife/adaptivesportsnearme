@@ -1,0 +1,20 @@
+{
+  "name": "adaptivesportsnearme-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright persona regression bot suite for Adaptive Sports Near Me",
+  "scripts": {
+    "test": "playwright test",
+    "test:local": "ASNM_TARGET=local playwright test",
+    "test:gate": "ASNM_TARGET=local ASNM_GATE_LOCAL=1 playwright test specs/00-gate.spec.js",
+    "test:staging": "ASNM_TARGET=staging playwright test",
+    "test:prod": "ASNM_TARGET=production playwright test",
+    "test:pi": "ASNM_PI_MODE=1 ASNM_TARGET=staging playwright test --workers=1",
+    "login": "node scripts/save-beta-session.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
+    "@playwright/test": "1.62.0"
+  }
+}
