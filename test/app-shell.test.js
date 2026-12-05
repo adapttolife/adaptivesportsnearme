@@ -759,3 +759,46 @@ test("the letter's thank-you asks a new subscriber to confirm, and the confirmat
     /body\[data-view="letter-confirmed"\] \.beta \{\s*display: none;/,
   );
 });
+
+// 2026-12-04: an empty Turnstile token is never posted from the live site or a
+// staging preview. The widget's allowed hostnames are the live and preview ones, not
+// localhost, so local dev hosts alone may still post without a token.
+test("sendForm stops on an empty Turnstile token before posting, except on local dev hosts", () => {
+  assert.match(APP, /export async function turnstileToken\(form\)/);
+  const send = between(APP, "async function sendForm(", "\n}\n");
+  const token = send.indexOf("body.cf_token = await turnstileToken(form);");
+  const guard = send.indexOf("if (!body.cf_token && !isLocalDevHost(location.hostname))");
+  const post = send.indexOf("fetch(");
+  assert.ok(token > 0, "the token is fetched");
+  assert.ok(guard > token, "the guard follows the token");
+  assert.ok(guard < post, "the guard runs before the post");
+  const stop = send.slice(guard, post);
+  assert.match(stop, /"The spam check didn't finish\. Reload the page and try again\."/);
+  assert.match(stop, /err\.fromServer = true;/);
+  assert.match(stop, /throw err;/);
+  // The catch shows that message and gives the submit button back.
+  const recover = send.slice(send.indexOf("} catch (err) {"));
+  assert.match(recover, /err && err\.fromServer && err\.message\s*\?\s*err\.message/);
+  assert.match(recover, /if \(button\) button\.disabled = false;/);
+});
+
+test("only localhost, 127.0.0.1 and [::1] count as local dev hosts", () => {
+  const source = between(APP, "const LOCAL_DEV_HOSTS", "\nfunction formStatus(");
+  const isLocalDevHost = new Function(
+    `${source.replace("export function", "function")}\nreturn isLocalDevHost;`,
+  )();
+  for (const host of ["localhost", "127.0.0.1", "[::1]", "LOCALHOST"])
+    assert.equal(isLocalDevHost(host), true, host);
+  for (const host of [
+    "adaptivesportsnearme.com",
+    "www.adaptivesportsnearme.com",
+    "adapt-to-life.workers.dev",
+    "staging-adaptivesportsnearme.adapt-to-life.workers.dev",
+    "asnm-staging.alec-af3.workers.dev",
+    "asnm.alec-af3.workers.dev",
+    "localhost.example.com",
+    "",
+    undefined,
+  ])
+    assert.equal(isLocalDevHost(host), false, String(host));
+});

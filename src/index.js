@@ -3785,6 +3785,17 @@ async function verifyTurnstile(env, token, ip) {
       },
     );
     const out = await res.json();
+    // The outcome only, so a refused person can be told apart from a bot. Never the
+    // token, the secret, the visitor's IP or anything they typed.
+    console.log(
+      "turnstile siteverify",
+      JSON.stringify({
+        success: !!out.success,
+        "error-codes": Array.isArray(out["error-codes"])
+          ? out["error-codes"].map(String).slice(0, 10)
+          : [],
+      }),
+    );
     return !!out.success;
   } catch (err) {
     console.error("turnstile verify failed:", err);

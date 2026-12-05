@@ -3849,7 +3849,8 @@ export async function warmTurnstile(form) {
 }
 /** The form's Turnstile token. It only shows a challenge when Cloudflare asks for one.
     A token made as the form opened is used once (tokens last five minutes); otherwise a fresh one.
-    "" when the check could not run; the server then decides (production refuses). */
+    "" when the check could not run; sendForm then stops before posting, except on a
+    local dev host, where the widget can't run and the server decides. */
 export async function turnstileToken(form) {
   const ts = await turnstileApi();
   if (!ts) return "";
@@ -3873,6 +3874,12 @@ export async function turnstileToken(form) {
     ts.execute(box._wid);
     setTimeout(() => done(""), 30000);
   });
+}
+// The site's Turnstile widget allows only the live and preview hostnames, so on these
+// local dev hosts the check never runs. Only here may a form post without a token.
+const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export function isLocalDevHost(hostname) {
+  return LOCAL_DEV_HOSTS.has(String(hostname || "").toLowerCase());
 }
 function formStatus(form) {
   let st = $(".fm-status", form);
@@ -3907,6 +3914,15 @@ async function sendForm(form) {
     body.sid = form._sid;
     body.source = form.getAttribute("data-source") || "asnm-site";
     body.cf_token = await turnstileToken(form);
+    // No token means the check never ran (blocked script, timeout). Posting would only
+    // earn a 403, so say so here and leave the button usable for a retry.
+    if (!body.cf_token && !isLocalDevHost(location.hostname)) {
+      const err = new Error(
+        "The spam check didn't finish. Reload the page and try again.",
+      );
+      err.fromServer = true; // show this message, not the connection fallback
+      throw err;
+    }
     const r = await fetch(form.getAttribute("data-send"), {
       method: "POST",
       headers: { "content-type": "application/json" },
