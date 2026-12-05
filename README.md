@@ -33,12 +33,12 @@ You need [Node.js](https://nodejs.org) 22 or later and Git. You don't need a Clo
 git clone https://github.com/adapttolife/adaptivesportsnearme.git
 cd adaptivesportsnearme
 npm run setup   # builds a local database with sample listings
-npm run dev     # then open http://localhost:8888
+npm run dev     # then open http://localhost:8787
 ```
 
 Run the tests with `npm test`. Run `npm run setup` again any time to start over with fresh sample data.
 
-The sample is about 120 real public listings in California, Colorado, Florida, New York and Texas, plus every sport and grant. Try http://localhost:8888/near/Denver%2C%20CO.
+The sample is about 120 real public listings in California, Colorado, Florida, New York and Texas, plus every sport and grant. Try http://localhost:8787/near/Denver%2C%20CO.
 
 ## How it's built
 
@@ -51,6 +51,7 @@ No framework and no build step: plain JavaScript, HTML and CSS.
 | `src/` | The server: a [Cloudflare Worker](https://developers.cloudflare.com/workers/) that answers `/api/*`, the forms and each page's first HTML. |
 | `db/` | The [D1](https://developers.cloudflare.com/d1/) (SQLite) database: `schema.sql`, `migrations/` and the `sample/` data. |
 | `test/` | Tests, run with Node's built-in runner (`npm test`). |
+| `e2e/` | Playwright persona regression bots (desktop, mobile, accessibility, Raspberry Pi/CI). See [e2e/README.md](e2e/README.md). |
 | `tools/directory/` | Scripts for finding and checking listings. |
 | `public/emblems/sports/` | The sport icons. Every icon and logo, current and retired, is mapped in [docs/ICONS-AND-LOGOS.md](docs/ICONS-AND-LOGOS.md). |
 
