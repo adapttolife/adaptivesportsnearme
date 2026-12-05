@@ -3918,7 +3918,8 @@ async function sendForm(form) {
       err.fromServer = true;
       throw err;
     }
-    // The letter: a new signup confirms its email first (beehiiv sends the confirmation).
+    // The letter: a new signup is on the Resend list straight away (single opt-in, no
+    // confirmation email), so the reply says they are subscribed.
     const letter = form.matches("[data-letter]");
     formDone(
       form,
@@ -4443,8 +4444,8 @@ function boot() {
     }
   });
 
-  // Back from the letter's confirmation email (beehiiv's Opt-in Redirect URL, /?confirmed=1):
-  // that moment has its own page, before the first draw.
+  // /?confirmed=1, the old email provider's opt-in redirect: kept so links already in
+  // inboxes still land on their own page, before the first draw.
   if (
     location.pathname === "/" &&
     new URLSearchParams(location.search).get("confirmed") === "1"

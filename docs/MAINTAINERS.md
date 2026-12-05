@@ -181,7 +181,7 @@ supplied, but dev, like staging, mails only the team addresses in `MAIL_ALLOW`
 public/index.html      the site (self-contained design; hydrates real data from /api/*)
 public/manifest.json   PWA manifest (installable, mobile + desktop)
 public/sw.js           service worker (offline shell, network-first API)
-src/index.js           Worker: routing, forms (beehiiv, shared intake), config, cron entry
+src/index.js           Worker: routing, forms (Resend, shared intake), config, cron entry
 src/data.js            /api/programs /api/orgs/:id /api/stats (D1 reads + freshness decay)
 src/pipeline.js        cron lanes: validate every 2h; dispatch hourly rotates enrich, classify, geocode, resolve (src/lanes/)
 src/admin-access.js    /api/admin-auth/* and /api/admin-data/* passwordless admin dashboard
