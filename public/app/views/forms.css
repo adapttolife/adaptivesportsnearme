@@ -100,6 +100,31 @@
   max-width: 680px;
 }
 
+.v-forms .fm-account-gate {
+  max-width: 680px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid var(--line, #d9d9d9);
+  border-radius: var(--r, 15px);
+  background: var(--paper, #fff);
+}
+
+.v-forms .fm-account-gate h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.v-forms .fm-account-gate p {
+  max-width: 56ch;
+  margin: 8px 0 18px;
+  color: var(--graphite);
+}
+
+.v-forms .fm-account-email {
+  margin: 0;
+  color: var(--graphite);
+}
+
 .v-forms .fm-side {
   margin-top: 40px;
   max-width: 680px;

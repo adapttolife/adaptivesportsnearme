@@ -29,7 +29,7 @@ async function api(path, options) {
   return { response, body };
 }
 
-function login(message = "") {
+function login(message = "", next = "") {
   return {
     title: site(PAGES.account.title),
     description: PAGES.account.description,
@@ -39,6 +39,7 @@ function login(message = "") {
         <p>Keep sports, organizations, programs, events and grants in one place. We'll email you a one-time sign-in link.</p>
       </div>
       <form class="account-card account-login" novalidate>
+        <input type="hidden" name="next" value="${esc(next)}">
         <div class="field">
           <label for="account-email">Email address</label>
           <input id="account-email" name="email" type="email" autocomplete="email" required>
@@ -92,7 +93,15 @@ function dashboard(profile) {
 
 export async function render() {
   const { response, body } = await api("/api/profile-auth/session");
-  return response.ok && body?.profile ? dashboard(body.profile) : login();
+  const requestedNext = new URLSearchParams(location.search).get("next");
+  const next = ["/add/event", "/add/organization", "/add/program"].includes(
+    requestedNext,
+  )
+    ? requestedNext
+    : "";
+  return response.ok && body?.profile
+    ? dashboard(body.profile)
+    : login("", next);
 }
 
 export function mount(root) {
@@ -101,12 +110,14 @@ export function mount(root) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const status = root.querySelector(".account-status");
-      const email = new FormData(form).get("email");
+      const values = new FormData(form);
+      const email = values.get("email");
+      const next = values.get("next");
       status.textContent = "Sending your link...";
       const { response, body } = await api("/api/profile-auth/request-link", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, next }),
       });
       status.textContent = response.ok
         ? "Check your inbox for your sign-in link."

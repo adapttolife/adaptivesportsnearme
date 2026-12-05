@@ -8,6 +8,7 @@ import worker, {
   EVENT_INTAKE_KIND,
 } from "../src/index.js";
 import { sweepIntake } from "../src/intake.js";
+import { createProfileSession, serializeProfileCookie } from "../src/profile.js";
 
 // Production shape: DB (asnm-db) and INTAKE (atl-intake) are separate databases.
 function d1(sqlite) {
@@ -61,6 +62,7 @@ function setup(t, options = {}) {
     logs = [];
   const env = {
     ENV_NAME: "production",
+    PROFILE_SIGNING_KEY: "test-profile-signing-key",
     DB: d1(directory),
     INTAKE: d1(intake),
     REQUIRE_FORM_LIMITER: "true",
@@ -94,13 +96,14 @@ function setup(t, options = {}) {
     intake.close();
   });
   const ctx = { waitUntil: (job) => jobs.push(job) };
-  const postTo = (path, body, method = "POST") =>
+  const postTo = (path, body, method = "POST", cookie = "") =>
     worker.fetch(
       new Request("https://adaptivesportsnearme.com" + path, {
         method,
         headers: {
           "Content-Type": "application/json",
           "CF-Connecting-IP": "203.0.113.9",
+          ...(cookie ? { Cookie: cookie } : {}),
         },
         body: method === "GET" ? undefined : JSON.stringify(body),
       }),
@@ -108,6 +111,33 @@ function setup(t, options = {}) {
       ctx,
     );
   const post = (body) => postTo("/api/submit-program", body);
+  let authCookiePromise;
+  const authenticatedPostTo = async (path, body, method = "POST") => {
+    if (!env.DB) return postTo(path, body, method);
+    if (!authCookiePromise) {
+      const profileId = "a2be9c09-693a-4f20-85cf-24fe35d5be11";
+      directory
+        .prepare(
+          "INSERT INTO profiles (id, email, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(
+          profileId,
+          "person@example.test",
+          "2026-01-01T00:00:00.000Z",
+          "2026-01-01T00:00:00.000Z",
+        );
+      authCookiePromise = createProfileSession(
+        env.DB,
+        profileId,
+        env.PROFILE_SIGNING_KEY,
+      ).then((session) =>
+        serializeProfileCookie(session.id, session.signature).split(";")[0],
+      );
+    }
+    return postTo(path, body, method, await authCookiePromise);
+  };
+  const postAuthenticated = (body) =>
+    authenticatedPostTo("/api/submit-program", body);
   const count = (db, sql) => db.prepare(sql).get().n;
   return {
     env,
@@ -119,6 +149,8 @@ function setup(t, options = {}) {
     logs,
     post,
     postTo,
+    postAuthenticated,
+    authenticatedPostTo,
     intakeRows: () => intake.prepare("SELECT * FROM intake").all(),
     claims: () => intake.prepare("SELECT * FROM intake_delivery_claims").all(),
     submissions: () =>
@@ -134,6 +166,8 @@ const body = {
   city: "Troy",
   state: "NY",
   em: "person@example.test",
+  contact_name: "Taylor Submitter",
+  contact_phone: "518-555-0100",
   notes: "Tuesdays",
   sid: "3b1f8e2a-7c4d-4e1a-9f00-1234567890ab",
 };
@@ -147,7 +181,8 @@ function verified(x) {
       ? Response.json({ success: true })
       : network(url, init);
 }
-const send = (x, extra = {}) => x.post({ ...body, cf_token: "ok", ...extra });
+const send = (x, extra = {}) =>
+  x.postAuthenticated({ ...body, cf_token: "ok", ...extra });
 
 test("capture first: intake row + claim and submissions row exist before ok, then hello@ and the submitter are mailed", async (t) => {
   const x = setup(t);
@@ -161,6 +196,8 @@ test("capture first: intake row + claim and submissions row exist before ok, the
   assert.equal(row.kind, PROGRAM_INTAKE_KIND);
   assert.equal(row.kind, "program");
   assert.equal(row.email, "person@example.test");
+  assert.equal(row.name, "Taylor Submitter");
+  assert.equal(row.phone, "518-555-0100");
   assert.equal(row.is_canary, 0);
   assert.match(
     row.summary,
@@ -174,6 +211,8 @@ test("capture first: intake row + claim and submissions row exist before ok, the
     state: "NY",
     website: "",
     notes: "Tuesdays",
+    contact_name: "Taylor Submitter",
+    contact_phone: "518-555-0100",
   });
   assert.equal(x.submissions(), 1);
   const draft = x.directory
@@ -212,13 +251,15 @@ test("capture first: intake row + claim and submissions row exist before ok, the
 test("an organization submission creates a private, unverified organization draft", async (t) => {
   const x = setup(t);
   verified(x);
-  const response = await x.postTo("/api/submit-organization", {
+  const response = await x.authenticatedPostTo("/api/submit-organization", {
     org: "Troy Adaptive",
     sport: "hockey",
     city: "Troy",
     state: "NY",
     url: "https://troyadaptive.example",
     em: "person@example.test",
+    contact_name: "Taylor Submitter",
+    contact_phone: "518-555-0100",
     notes: "Community nonprofit",
     sid: "5cd7d424-7c4d-4e1a-9f00-1234567890ab",
     cf_token: "ok",
@@ -247,6 +288,31 @@ test("an organization submission creates a private, unverified organization draf
     x.directory.prepare("SELECT kind FROM submissions").get().kind,
     "new_organization",
   );
+});
+
+test("new listings require a verified profile and valid submitter name and phone", async (t) => {
+  const anonymous = setup(t);
+  verified(anonymous);
+  const denied = await anonymous.post({
+    ...body,
+    em: "attacker@example.test",
+    cf_token: "ok",
+  });
+  assert.equal(denied.status, 401);
+  assert.equal(anonymous.intakeRows().length, 0);
+
+  for (const [extra, status, error] of [
+    [{ contact_name: " " }, 422, "Please add your name."],
+    [{ contact_phone: "123" }, 422, "Please add a valid phone number."],
+  ]) {
+    const x = setup(t);
+    verified(x);
+    const response = await send(x, extra);
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).error, error);
+    assert.equal(x.intakeRows().length, 0);
+    assert.equal(x.submissions(), 0);
+  }
 });
 
 test("intake failure returns an honest 5xx and saves nothing anywhere", async (t) => {
@@ -454,7 +520,7 @@ test("a plain suggestion reads as a listing update; a malformed listing id is ig
   assert.equal(x.intakeRows()[0].summary, "Listing update: Atlanta Wolfpack");
   const y = setup(t);
   verified(y);
-  await y.post({ ...body, lid: "not-a-listing", cf_token: "ok" });
+  await y.postAuthenticated({ ...body, lid: "not-a-listing", cf_token: "ok" });
   assert.match(y.intakeRows()[0].summary, /^New program submission: /);
   assert.equal(
     y.directory.prepare("SELECT kind FROM submissions").get().kind,
@@ -499,10 +565,16 @@ const event = {
   org: "Troy Adaptive",
   notes: "Bring gloves",
   em: "person@example.test",
+  contact_name: "Taylor Submitter",
+  contact_phone: "518-555-0100",
   sid: "5d6e7f80-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
 };
 const sendEvent = (x, extra = {}) =>
-  x.postTo("/api/submit-event", { ...event, cf_token: "ok", ...extra });
+  x.authenticatedPostTo("/api/submit-event", {
+    ...event,
+    cf_token: "ok",
+    ...extra,
+  });
 
 test("a suggested event is captured with its end date and website, then hello@ and the submitter are mailed", async (t) => {
   const x = setup(t);
@@ -529,6 +601,8 @@ test("a suggested event is captured with its end date and website, then hello@ a
     org: "Troy Adaptive",
     sport: "sledhockey",
     notes: "Bring gloves",
+    contact_name: "Taylor Submitter",
+    contact_phone: "518-555-0100",
   });
   const sub = x.directory.prepare("SELECT * FROM submissions").get();
   assert.equal(sub.kind, "new_event");
@@ -562,37 +636,34 @@ test("an event end date that is not a date is dropped; an event with no name or 
   }
 });
 
-test("an event without an email is captured; hello@ is told and no receipt is attempted", async (t) => {
+test("new event submissions use the verified account email instead of a submitted email", async (t) => {
   const x = setup(t);
   verified(x);
   const { em, ...anonymous } = event;
-  const response = await x.postTo("/api/submit-event", {
+  const response = await x.authenticatedPostTo("/api/submit-event", {
     ...anonymous,
     cf_token: "ok",
   });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true });
-  assert.equal(x.intakeRows()[0].email, null);
+  assert.equal(x.intakeRows()[0].email, "person@example.test");
   assert.equal(
     x.directory.prepare("SELECT contact_email FROM submissions").get()
       .contact_email,
-    null,
+    "person@example.test",
   );
   await Promise.all(x.jobs);
   assert.equal(x.notices().length, 1);
-  assert.equal(x.notices()[0].replyTo, "hello@adapttolife.org");
-  assert.equal(
-    x.sent.length,
-    1,
-    "the notice only: there is no one to send a receipt to",
-  );
+  assert.equal(x.notices()[0].replyTo, "person@example.test");
+  assert.equal(x.receipts().length, 1);
   const bad = setup(t);
   verified(bad);
   assert.equal(
-    (await sendEvent(bad, { em: "not-an-email" })).status,
-    422,
-    "an email that is given still has to be one",
+    (await sendEvent(bad, { em: "attacker@example.test" })).status,
+    200,
+    "the verified account controls the submission email",
   );
+  assert.equal(bad.intakeRows()[0].email, "person@example.test");
 });
 
 test("a fix names the listing from the directory, not from what the browser sent", async (t) => {
@@ -655,13 +726,13 @@ test("a fix to a listing needs no email unless the program itself is confirming 
   assert.equal(run.intakeRows().length, 0);
   assert.equal(run.submissions(), 0);
   assert.equal(run.sent.length, 0);
-  // A new program needs one too.
+  // New submissions require a verified account, not a body email.
   const fresh = setup(t);
   verified(fresh);
   const { em: _, ...anonymousProgram } = body;
   assert.equal(
     (await fresh.post({ ...anonymousProgram, cf_token: "ok" })).status,
-    422,
+    401,
   );
   assert.equal(fresh.intakeRows().length, 0);
 });
@@ -687,7 +758,7 @@ test("a new listing can name just its organization", async (t) => {
   const x = setup(t);
   verified(x);
   const { pn, ...noProgram } = body;
-  const response = await x.post({
+  const response = await x.postAuthenticated({
     ...noProgram,
     org: "Troy Adaptive Sports",
     cf_token: "ok",
@@ -700,7 +771,7 @@ test("a new listing can name just its organization", async (t) => {
   const y = setup(t);
   verified(y);
   const { org, ...nothing } = noProgram;
-  const refused = await y.post({ ...nothing, cf_token: "ok" });
+  const refused = await y.postAuthenticated({ ...nothing, cf_token: "ok" });
   assert.equal(refused.status, 422);
   assert.equal(
     (await refused.json()).error,

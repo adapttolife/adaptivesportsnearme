@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "../src/index.js";
+import { createProfileSession, serializeProfileCookie } from "../src/profile.js";
 
 function setup(t, options = {}) {
   const sqlite = new DatabaseSync(":memory:");
@@ -10,6 +11,7 @@ function setup(t, options = {}) {
     CREATE TABLE organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL,org_type TEXT,is_public INTEGER,status TEXT,created_at TEXT,updated_at TEXT);
     CREATE TABLE programs(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,name TEXT NOT NULL,sport TEXT,sport_key TEXT,website_url TEXT,city TEXT,state TEXT,verification_status TEXT,status TEXT,is_public INTEGER,created_at TEXT,updated_at TEXT);
     CREATE TABLE profiles(id TEXT PRIMARY KEY,email TEXT UNIQUE,name TEXT,state TEXT,sports_json TEXT,newsletter INTEGER,created_at TEXT,updated_at TEXT);
+    CREATE TABLE profile_sessions(id TEXT PRIMARY KEY,profile_id TEXT,expires_at TEXT,revoked_at TEXT,created_at TEXT);
     CREATE TABLE submissions(kind TEXT,payload TEXT,contact_email TEXT,status TEXT,created_at TEXT);`);
   sqlite.exec(
     readFileSync(new URL("../db/intake-schema.sql", import.meta.url), "utf8"),
@@ -78,22 +80,51 @@ function setup(t, options = {}) {
     sqlite.close();
   });
   const ctx = { waitUntil: (job) => jobs.push(job) };
-  const post = (path, body, cookie) =>
-    worker.fetch(
+  let submissionCookie;
+  const getSubmissionCookie = async () => {
+    if (submissionCookie) return submissionCookie;
+    const profileId = "a2be9c09-693a-4f20-85cf-24fe35d5be11";
+    sqlite
+      .prepare(
+        "INSERT INTO profiles (id,email,created_at,updated_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(
+        profileId,
+        "person@example.test",
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:00.000Z",
+      );
+    const session = await createProfileSession(DB, profileId, env.PROFILE_SIGNING_KEY);
+    submissionCookie = serializeProfileCookie(session.id, session.signature).split(";")[0];
+    return submissionCookie;
+  };
+  const post = async (path, body, cookie) => {
+    const isNewItem = path === "/api/submit-program";
+    const authCookie =
+      cookie || (isNewItem ? await getSubmissionCookie() : "");
+    const submissionBody = isNewItem
+      ? {
+          contact_name: "Taylor Submitter",
+          contact_phone: "518-555-0100",
+          ...body,
+        }
+      : body;
+    return worker.fetch(
       new Request(
         "https://staging-adaptivesportsnearme.adapt-to-life.workers.dev" + path,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(cookie ? { Cookie: cookie } : {}),
+            ...(authCookie ? { Cookie: authCookie } : {}),
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify(submissionBody),
         },
       ),
       env,
       ctx,
     );
+  };
   return { env, sqlite, sent, receipts, calls, jobs, post };
 }
 test("new program saves and queues one escaped confirmation with the submitted name", async (t) => {
@@ -118,8 +149,6 @@ test("new program saves and queues one escaped confirmation with the submitted n
   assert.match(receipt.text, /does not mean the program has been approved/);
 });
 for (const [label, body, status] of [
-  ["missing email", { pn: "Program" }, 422],
-  ["invalid email", { pn: "Program", em: "invalid" }, 422],
   ["missing program", { em: "person@example.test" }, 422],
   [
     "honeypot",
@@ -135,6 +164,15 @@ for (const [label, body, status] of [
     assert.equal(x.sent.length, 0);
     assert.equal(x.jobs.length, 0);
   });
+
+test("new program confirmations use the verified account email when the form omits email", async (t) => {
+  const x = setup(t);
+  const response = await x.post("/api/submit-program", { pn: "Program" });
+  assert.equal(response.status, 200);
+  await Promise.all(x.jobs);
+  assert.equal(x.receipts().length, 1);
+  assert.equal(x.receipts()[0].to, "person@example.test");
+});
 test("failed capture does not send confirmation", async (t) => {
   const x = setup(t);
   x.sqlite.exec("DROP TABLE submissions");
@@ -290,11 +328,6 @@ test("program confirmations use Gmail when selected", async (t) => {
 });
 
 // ---- Resend (Nov 2026): keys, tags, the staging allow list and the ledger ----
-import {
-  createProfileSession,
-  serializeProfileCookie,
-} from "../src/profile.js";
-
 function resendMail(t, x, { allow = "@example.test,hello@adapttolife.org", status = 200 } = {}) {
   Object.assign(x.env, {
     MAIL_TRANSPORT: "resend",

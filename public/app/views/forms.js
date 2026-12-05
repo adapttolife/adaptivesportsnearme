@@ -66,13 +66,22 @@ const honeypot = `<input name="company" tabindex="-1" autocomplete="off" class="
 const reqNote = `<p class="fm-req">Fields marked <span aria-hidden="true">*</span><span class="sr">with a star</span> are required.</p>`;
 const submit = (label) =>
   `<div class="fm-submit"><button type="submit" class="btn btn--ink">${A.icon("send", 20)}<span>${A.esc(label)}</span></button></div>`;
+const accountGate = (path) =>
+  `<section class="fm-account-gate" data-account-gate>
+    <h2>Create a free account to submit</h2>
+    <p>Sign in with your email to submit a new listing. Your sign-in link will return you to this form.</p>
+    <a class="btn btn--ink" href="/account?next=${encodeURIComponent(path)}">Sign in or create an account</a>
+  </section>`;
+const accountEmail = `<p class="fm-account-email">
+  Submitting from <strong data-account-email></strong>
+</p>`;
 
 /* The side box: what Verified means, in the /about words. */
 function checkBox() {
   return `<div class="fm-check"><h2>How we check listings</h2>
 <div class="fm-ck-item"><span class="fm-ck-badge is-v">${A.icon("badge-check", 18)}Verified</span><p>The organization itself confirmed its listing with us.</p></div>
 <div class="fm-ck-item"><span class="fm-ck-badge is-u">${A.icon("search-check", 18)}Checked by our team</span><p>A person checked the listing against public sources, like the organization's own website.</p></div>
-<div class="fm-ck-item"><span class="fm-ck-badge is-p">${A.icon("lock", 18)}Your email</span><p>Used only for what you sent us. Never shown. <a href="/privacy">Privacy policy</a></p></div>
+<div class="fm-ck-item"><span class="fm-ck-badge is-p">${A.icon("lock", 18)}Your email and phone number</span><p>Used only for what you sent us. Never shown. <a href="/privacy">Privacy policy</a></p></div>
 <a class="tlink" href="/about">More about how we check${A.icon("arrow-right", 18)}</a></div>`;
 }
 
@@ -95,7 +104,7 @@ function page({
 }
 
 function addProgram(D) {
-  const form = `<form class="fm-form" data-send="/api/submit-program" data-source="asnm-add-program" novalidate data-done-href="/" data-done-label="Back to the directory" data-done="Thanks. A person on our team will check it before it goes live, and we'll write if we have a question.">${reqNote}
+  const form = `<form class="fm-form" data-send="/api/submit-program" data-source="asnm-add-program" data-account-required hidden novalidate data-done-href="/" data-done-label="Back to the directory" data-done="Thanks. A person on our team will check it before it goes live, and we'll write if we have a question.">${reqNote}
 <fieldset class="fm-set"><legend>The program</legend>
 ${field({ name: "org", label: "Organization", required: true, auto: "organization", hint: "Who runs it, like a club, a parks department or a nonprofit." })}
 ${field({ name: "pn", label: "Program", auto: "off", hint: "What they offer, like wheelchair basketball or a monthly coffee meetup. Leave it blank if they offer many." })}
@@ -104,7 +113,9 @@ ${select({ name: "sport", label: "Sport", options: sportOptions(D), placeholder:
 ${field({ name: "url", label: "Website", type: "url", auto: "url", attrs: 'inputmode="url" placeholder="https://"' })}
 </fieldset>
 <fieldset class="fm-set"><legend>About you</legend>
-${field({ name: "em", label: "Your email", type: "email", required: true, auto: "email", hint: "We write back to confirm. Never shown." })}
+${accountEmail}
+${field({ name: "contact_name", label: "Your name", required: true, auto: "name", hint: "Only shared with the ASNM review team; never shown publicly." })}
+${field({ name: "contact_phone", label: "Your phone number", type: "tel", required: true, auto: "tel", hint: "Only used if our team needs to follow up; never shown publicly." })}
 ${field({ name: "notes", label: "Anything else we should know", type: "textarea" })}
 </fieldset>${honeypot}${submit("Send for review")}</form>`;
   return page({
@@ -114,12 +125,13 @@ ${field({ name: "notes", label: "Anything else we should know", type: "textarea"
     intro:
       "Tell us about an adaptive sports program. It's free, and a person on our team checks every new listing before it goes live.",
     tile: A.plate("multi", { kind: "row", cls: "fm-tile" }),
+    top: accountGate("/add/program"),
     form,
   });
 }
 
 function addOrganization(D) {
-  const form = `<form class="fm-form" data-send="/api/submit-organization" data-source="asnm-add-organization" novalidate data-done-href="/" data-done-label="Back to the directory" data-done="Thanks. A person on our team will check it before it goes live, and we'll write if we have a question.">${reqNote}
+  const form = `<form class="fm-form" data-send="/api/submit-organization" data-source="asnm-add-organization" data-account-required hidden novalidate data-done-href="/" data-done-label="Back to the directory" data-done="Thanks. A person on our team will check it before it goes live, and we'll write if we have a question.">${reqNote}
 <fieldset class="fm-set"><legend>The organization</legend>
 ${field({ name: "org", label: "Organization", required: true, auto: "organization", hint: "The club, parks department, nonprofit, or other group that runs programs." })}
 ${select({ name: "sport", label: "Main sport", options: sportOptions(D), placeholder: "Choose a sport" })}
@@ -127,7 +139,9 @@ ${select({ name: "sport", label: "Main sport", options: sportOptions(D), placeho
 ${field({ name: "url", label: "Website", type: "url", auto: "url", attrs: 'inputmode="url" placeholder="https://"' })}
 </fieldset>
 <fieldset class="fm-set"><legend>About you</legend>
-${field({ name: "em", label: "Your email", type: "email", required: true, auto: "email", hint: "We write back to confirm. Never shown." })}
+${accountEmail}
+${field({ name: "contact_name", label: "Your name", required: true, auto: "name", hint: "Only shared with the ASNM review team; never shown publicly." })}
+${field({ name: "contact_phone", label: "Your phone number", type: "tel", required: true, auto: "tel", hint: "Only used if our team needs to follow up; never shown publicly." })}
 ${field({ name: "notes", label: "Anything else we should know", type: "textarea" })}
 </fieldset>${honeypot}${submit("Send for review")}</form>`;
   return page({
@@ -136,12 +150,13 @@ ${field({ name: "notes", label: "Anything else we should know", type: "textarea"
     intro:
       "Tell us about an organization that runs adaptive sports programs. It's free, and a person on our team checks every new listing before it goes live.",
     tile: A.plate("multi", { kind: "row", cls: "fm-tile" }),
+    top: accountGate("/add/organization"),
     form,
   });
 }
 
 function addEvent(D) {
-  const form = `<form class="fm-form" data-send="/api/submit-event" data-source="asnm-add-event" novalidate data-done-href="/events" data-done-label="Back to events" data-done="Thanks. A person checks every event before it goes live.">${reqNote}
+  const form = `<form class="fm-form" data-send="/api/submit-event" data-source="asnm-add-event" data-account-required hidden novalidate data-done-href="/events" data-done-label="Back to events" data-done="Thanks. A person checks every event before it goes live.">${reqNote}
 <fieldset class="fm-set"><legend>The event</legend>
 ${field({ name: "en", label: "Event name", required: true, auto: "off" })}
 ${select({ name: "sport", label: "Sport", options: sportOptions(D), placeholder: "Choose a sport" })}
@@ -151,7 +166,9 @@ ${field({ name: "url", label: "Event website", type: "url", required: true, auto
 ${field({ name: "org", label: "Who's running it", auto: "organization" })}
 </fieldset>
 <fieldset class="fm-set"><legend>About you</legend>
-${field({ name: "em", label: "Your email (optional)", type: "email", auto: "email", hint: "Add it for a receipt, or if we may write with a question. Never shown." })}
+${accountEmail}
+${field({ name: "contact_name", label: "Your name", required: true, auto: "name", hint: "Only shared with the ASNM review team; never shown publicly." })}
+${field({ name: "contact_phone", label: "Your phone number", type: "tel", required: true, auto: "tel", hint: "Only used if our team needs to follow up; never shown publicly." })}
 ${field({ name: "notes", label: "Notes", type: "textarea" })}
 </fieldset>${honeypot}${submit("Send for review")}</form>`;
   return page({
@@ -161,6 +178,7 @@ ${field({ name: "notes", label: "Notes", type: "textarea" })}
     intro:
       "Share a clinic, tryout, game day or meetup. A person checks every event before it goes live.",
     tile: A.plate("event", { kind: "row", cls: "fm-tile" }),
+    top: accountGate("/add/event"),
     form,
   });
 }
@@ -996,8 +1014,40 @@ function mountFlow(root, form, D) {
 }
 
 export function mount(root, ctx) {
-  // Every form starts its spam check as it opens, so Send never waits on a surprise challenge.
-  root.querySelectorAll("form[data-send]").forEach((f) => A.warmTurnstile(f));
+  const forms = [...root.querySelectorAll("form[data-send]")];
+  const accountForms = forms.filter((form) =>
+    form.hasAttribute("data-account-required"),
+  );
+  forms
+    .filter((form) => !form.hasAttribute("data-account-required"))
+    .forEach((form) => A.warmTurnstile(form));
+  for (const form of accountForms) {
+    const gate = root.querySelector("[data-account-gate]");
+    fetch("/api/profile-auth/session")
+      .then(async (response) => ({
+        response,
+        body: await response.json().catch(() => ({})),
+      }))
+      .then(({ response, body }) => {
+        if (!form.isConnected) return;
+        const profile =
+          response.ok && body?.profile ? body.profile : null;
+        if (!profile) {
+          form.hidden = true;
+          if (gate) gate.hidden = false;
+          return;
+        }
+        form.hidden = false;
+        if (gate) gate.hidden = true;
+        const email = form.querySelector("[data-account-email]");
+        if (email) email.textContent = profile.email || "";
+        A.warmTurnstile(form);
+      })
+      .catch(() => {
+        form.hidden = true;
+        if (gate) gate.hidden = false;
+      });
+  }
   const form = root.querySelector("form[data-flow]");
   return form
     ? mountFlow(root, form, (ctx && ctx.data) || { sports: [] })

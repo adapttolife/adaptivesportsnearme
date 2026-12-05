@@ -278,12 +278,17 @@ test("sign-in links: each request is its own email, and an address gets at most 
   const x = app(t);
   const calls = await withFetch(t, () => Response.json({ id: "re-x" }));
   for (let i = 0; i < LINKS_PER_WINDOW; i++)
-    assert.equal((await x.post("/api/profile-auth/request-link", { email: "person@example.test" })).status, 200);
+    assert.equal((await x.post("/api/profile-auth/request-link", {
+      email: "person@example.test",
+      next: i === 0 ? "/add/program" : "",
+    })).status, 200);
   const limited = await x.post("/api/profile-auth/request-link", { email: "Person@Example.test" });
   assert.equal(limited.status, 429);
   assert.match((await limited.json()).error, /sent a few sign-in links/);
   const keys = calls.map((c) => c.init.headers["Idempotency-Key"]);
   assert.equal(keys.length, LINKS_PER_WINDOW);
+  const firstMessage = JSON.parse(calls[0].init.body);
+  assert.match(firstMessage.text, /next=%2Fadd%2Fprogram/);
   assert.equal(new Set(keys).size, LINKS_PER_WINDOW);
   for (const key of keys) assert.match(key, /^signin-profile:[0-9a-f]{32}$/);
   // Another address is not held up by the first one's limit.
