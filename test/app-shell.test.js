@@ -441,6 +441,15 @@ test("the forms post the API's field names to the API's endpoints", () => {
   assert.ok(server.includes("data.company"), "the honeypot is still checked");
 });
 
+test("account sign-out forces the current account route to render its signed-out view", () => {
+  const account = read("public/app/views/account.js");
+  assert.match(account, /A\.nav\("\/account", \{ replace: true, force: true \}\)/);
+  assert.match(account, /We couldn't sign you out\. Please try again\./);
+  const nav = between(APP, "export function nav(", "\n}\n");
+  assert.match(nav, /force = false/);
+  assert.match(nav, /render\(\{ force \}\)/);
+});
+
 test("the letter form posts an email (field em) to /api/subscribe", () => {
   const letter = between(APP, '<form class="letter-form"', "</form>");
   assert.match(letter, /data-send="\/api\/subscribe"/);

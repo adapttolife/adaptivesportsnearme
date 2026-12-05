@@ -2985,7 +2985,7 @@ const qsKey = (q, skip) =>
     .join("&");
 
 /** Navigate. replace: filter-only changes (no new history entry). */
-export function nav(href, { replace = false } = {}) {
+export function nav(href, { replace = false, force = false } = {}) {
   const to = appHref(href);
   if (!to) {
     if (href) location.href = href;
@@ -2997,7 +2997,7 @@ export function nav(href, { replace = false } = {}) {
     PENDING = true;
     if (replace) REPLACING = true;
     history.replaceState(null, "", to);
-    render();
+    render({ force });
     return;
   }
   // A link followed from a sheet takes over the sheet's Back step instead of adding one.
@@ -3012,14 +3012,14 @@ export function nav(href, { replace = false } = {}) {
     PENDING = true;
     if (replace) REPLACING = true;
     history.replaceState(null, "", to);
-    render();
+    render({ force });
     return;
   }
   PENDING = true;
   if (replace) {
     REPLACING = true;
     history.replaceState(history.state, "", to);
-    render();
+    render({ force });
   } else if (here() === to) {
     REPLACING = true;
     render({ force: true });

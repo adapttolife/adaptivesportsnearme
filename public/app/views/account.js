@@ -82,6 +82,7 @@ function dashboard(profile) {
         <p>${esc(profile.email)}</p>
       </div>
       <div class="account-list">${rows}</div>
+      <p class="account-status" role="status" aria-live="polite"></p>
       <div class="account-actions">
         <button class="btn btn--line account-signout" type="button">Sign out</button>
         <button class="btn btn--line account-signout-everywhere" type="button">Sign out everywhere</button>
@@ -104,6 +105,20 @@ export async function render() {
     : login("", next);
 }
 
+async function signOut(root, button, endpoint) {
+  const status = root.querySelector(".account-status");
+  button.disabled = true;
+  if (status) status.textContent = "Signing out...";
+  try {
+    const { response, body } = await api(endpoint, { method: "POST" });
+    if (!response.ok || !body?.ok) throw new Error("Sign-out failed.");
+    A.nav("/account", { replace: true, force: true });
+  } catch {
+    if (status) status.textContent = "We couldn't sign you out. Please try again.";
+    button.disabled = false;
+  }
+}
+
 export function mount(root) {
   const form = root.querySelector(".account-login");
   if (form)
@@ -123,17 +138,15 @@ export function mount(root) {
         ? "Check your inbox for your sign-in link."
         : body.error || "We could not send a sign-in link.";
     });
-  root
-    .querySelector(".account-signout")
-    ?.addEventListener("click", async () => {
-      await fetch("/api/profile/signout", { method: "POST" });
-      A.nav("/account", { replace: true });
-    });
-  root
-    .querySelector(".account-signout-everywhere")
-    ?.addEventListener("click", async () => {
-      await fetch("/api/profile/signout-everywhere", { method: "POST" });
-      A.nav("/account", { replace: true });
-    });
+  const signOutButton = root.querySelector(".account-signout");
+  signOutButton?.addEventListener("click", () =>
+    signOut(root, signOutButton, "/api/profile/signout"),
+  );
+  const signOutEverywhereButton = root.querySelector(
+    ".account-signout-everywhere",
+  );
+  signOutEverywhereButton?.addEventListener("click", () =>
+    signOut(root, signOutEverywhereButton, "/api/profile/signout-everywhere"),
+  );
   return () => {};
 }
