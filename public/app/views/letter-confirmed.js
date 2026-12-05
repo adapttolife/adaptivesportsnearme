@@ -1,5 +1,6 @@
-/* /letter/confirmed: where the letter's confirmation email lands (beehiiv's
-   Opt-in Redirect URL; /?confirmed=1 is sent here too). It says the email is
+/* /letter/confirmed: where the old email provider's opt-in redirect (/?confirmed=1)
+   lands. Signups are single opt-in on Resend and no confirmation email goes out, so
+   the page stays only so links already in inboxes land somewhere true. It says the email is
    confirmed, what the letter brings, how to keep it out of spam, and offers the
    directory. A colour block like home's hero, without the search inside it. */
 import * as A from "../app.js";

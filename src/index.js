@@ -48,8 +48,8 @@ import { renderBetaLandingHtml } from "./beta-landing.js";
 //   GET  /api/profile          -> the signed-in profile + saved programs
 //   POST /api/profile/favorites-> save/unsave a program
 //   POST /api/profile/signout  -> clear the profile cookie
-//   GET  /blog                 -> beehiiv-backed blog index (server-rendered HTML, SEO)
-//   GET  /blog/:slug           -> beehiiv-backed blog post (server-rendered HTML, SEO)
+//   GET  /blog                 -> blog index from D1 blog_posts (server-rendered HTML, SEO)
+//   GET  /blog/:slug           -> one published post from D1 blog_posts (server-rendered HTML, SEO)
 // All secrets stay server-side (Worker secrets). Bot defence: honeypot + required Turnstile.
 
 import {
@@ -819,7 +819,7 @@ async function handleSubscribe(request, env, ctx) {
   if (str(data.company)) return json({ ok: true });
 
   // Turnstile is REQUIRED here (Alec, 2026-10-02). This was honeypot-only while
-  // signup only touched beehiiv; it now records intake, notifies hello@ and sends a
+  // signup only touched the email provider; it now records intake, notifies hello@ and sends a
   // welcome email from our own mailbox, so an unchecked endpoint would let anyone
   // make us mail any address. Every form that posts here renders the widget.
   if (
@@ -872,14 +872,15 @@ async function handleSubscribe(request, env, ctx) {
     else await result.welcomeJob;
   }
 
-  // A new signup has to confirm its email first; someone already subscribed is told so.
+  // Single opt-in since the Resend switch: a new signup is on the list now (confirm: true
+  // tells the page to say so); someone already subscribed is told that instead.
   return json({
     ok: true,
     ...(result.existing ? { existing: true } : { confirm: true }),
   });
 }
 
-// Maps our two optional signup answers onto the publication's custom fields.
+// Maps our two optional signup answers (first name and the beta opt-in) onto the contact.
 // `name` is dropped when blank so a later signup without a name cannot wipe an
 // earlier one; `beta` is only sent when true, for the same reason.
 // An unchecked checkbox is simply absent from the form body, so anything we do
@@ -3846,6 +3847,17 @@ async function verifyTurnstile(env, token, ip) {
       },
     );
     const out = await res.json();
+    // The outcome only, so a refused person can be told apart from a bot. Never the
+    // token, the secret, the visitor's IP or anything they typed.
+    console.log(
+      "turnstile siteverify",
+      JSON.stringify({
+        success: !!out.success,
+        "error-codes": Array.isArray(out["error-codes"])
+          ? out["error-codes"].map(String).slice(0, 10)
+          : [],
+      }),
+    );
     return !!out.success;
   } catch (err) {
     console.error("turnstile verify failed:", err);

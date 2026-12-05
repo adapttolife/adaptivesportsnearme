@@ -250,10 +250,13 @@ function letterPage() {
    We're constantly changing. I don't want to be too rigid"), so these pages state lasting
    promises, not mechanisms or numbers. Keep them true: when the site starts collecting
    something new, or a promise here stops holding, change the page in the same change. */
-const UPDATED = "October 20, 2026";
+// Each page carries its own date. The privacy page promises to update the date at
+// the top when it changes, so a change to one page must not re-date the other.
+export const PRIVACY_UPDATED = "December 4, 2026";
+export const TERMS_UPDATED = "October 20, 2026";
 const MAIL = `<a href="mailto:hello@adaptivesportsnearme.com">hello@adaptivesportsnearme.com</a>`;
 const ATL = `<a href="https://adapttolife.org">Adapt To Life NFP</a>`;
-function legalPage({ meta, h1, intro, sections }) {
+function legalPage({ meta, h1, intro, sections, updated }) {
   const secs = sections
     .map(
       ([h, body], i) =>
@@ -263,13 +266,14 @@ function legalPage({ meta, h1, intro, sections }) {
   return {
     title: site(meta.title),
     description: meta.description,
-    html: `<article class="lg"><div class="lg-head"><h1 tabindex="-1">${h1}</h1><p class="lg-date">Last updated ${UPDATED}</p><p class="lg-intro">${intro}</p></div>${secs}</article>`,
+    html: `<article class="lg"><div class="lg-head"><h1 tabindex="-1">${h1}</h1><p class="lg-date">Last updated ${updated}</p><p class="lg-intro">${intro}</p></div>${secs}</article>`,
   };
 }
 
 function privacyPage() {
   return legalPage({
     meta: PAGES.privacy,
+    updated: PRIVACY_UPDATED,
     h1: "Privacy policy",
     intro: `Adaptive Sports Near Me is a free directory of adaptive sports programs, grants and events, run by ${ATL}, a 501(c)(3) nonprofit. This page explains what we collect and how we use it.`,
     sections: [
@@ -283,9 +287,9 @@ function privacyPage() {
       ],
       [
         "What we collect",
-        `<p><b>What you send us.</b> Your email when you sign up for our email updates, and what you type into our forms. If you manage an organization's listing, the email you sign in with. Please don't send health details or other sensitive information through our forms.</p>
-<p><b>What any website receives.</b> When you visit, our host receives technical details like your IP address, your browser and the pages you open. We use them to run and protect the site and to count visits, and they're kept for a short time.</p>
-<p><b>What your browser keeps.</b> The site saves a few settings in your browser, like light or dark mode and your last search, so it works the way you left it. Some tools we use, like the accessibility tool, save their own. We use a cookie only to keep organization managers signed in, and our host may set one for its security checks. Use my location finds the nearest city on your device, so your exact position isn't sent to us.</p>`,
+        `<p><b>What you send us.</b> Your email when you sign up for our email updates, and what you type into our forms. If you sign in, the email you sign in with. If you send us feedback, what you write and any screenshots you add. Please don't send health details or other sensitive information through our forms.</p>
+<p><b>What any website receives.</b> When you visit, our host receives technical details like your IP address, your browser and the pages you open. We use them to run and protect the site and to count visits, and they're kept for a short time. We count visits with our own counter, on our own site. It doesn't set cookies, and it leaves out search details and most of your ZIP code.</p>
+<p><b>What your browser keeps.</b> The site saves a few settings in your browser, like light or dark mode and your last search, so it works the way you left it. Some tools we use, like the accessibility tool, save their own. We use cookies to keep you signed in: beta testers, people who save programs, organization managers and site admins. We also use one so each person's vote on community feedback counts once. Our host may set one for its security checks. Use my location finds the nearest city on your device, so your exact position isn't sent to us.</p>`,
       ],
       [
         "How we use it",
@@ -293,7 +297,7 @@ function privacyPage() {
       ],
       [
         "Who helps us",
-        `<p>We use a few services to run the site, such as Cloudflare (hosting, security and visit counts), Google (email and fonts), beehiiv (our email updates and the blog), UserWay (an accessibility tool) and OpenFreeMap (maps). They handle information to do that work, and each has its own privacy policy. We may also share information when the law requires it, or to protect the site and the people who use it.</p>`,
+        `<p>We use a few services to run the site, such as Cloudflare (hosting, security and visit counts), Google (email, fonts and our contact records), Resend (our email updates and messages), UserWay (an accessibility tool) and OpenFreeMap (maps). They handle information to do that work, and each has its own privacy policy. We may also share information when the law requires it, or to protect the site and the people who use it.</p>`,
       ],
       [
         "Organization information",
@@ -320,6 +324,7 @@ function privacyPage() {
 function termsPage() {
   return legalPage({
     meta: PAGES.terms,
+    updated: TERMS_UPDATED,
     h1: "Terms of use",
     intro: `These terms cover your use of Adaptive Sports Near Me, a free directory run by ${ATL}, a 501(c)(3) nonprofit. By using the site, you agree to them.`,
     sections: [

@@ -2403,7 +2403,7 @@ export function footer() {
 <div><h2 class="ft-h">Browse</h2><ul>${li("States", "/states")}${li("Organizations", "/organizations")}${li("Blog", "/blog")}</ul></div>
 <div><h2 class="ft-h">Help build this</h2><ul>${li("Add a program", "/add/program")}${li("Add an event", "/add/event")}${li("Claim your organization", "/help")}${li("Community feedback", "/feedback")}</ul></div>
 <div><h2 class="ft-h">About this directory</h2><ul>${li("How we check listings", "/about")}${li("Email updates", "/letter")}${li("Build with us", "/build")}${li("Accessibility", "/about#accessibility")}</ul></div></div>
-<div class="ft-fine"><p class="ft-fine">Made with <span role="img" aria-label="love">❤️</span> by <a href="https://adapttolife.org">Adapt To Life</a>. © 2026 · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · v0.9.0-beta</p></div></div>`;
+<div class="ft-fine"><p class="ft-fine">Made with <span role="img" aria-label="love">❤️</span> by <a href="https://adapttolife.org">Adapt To Life</a>. Follow along on <a href="https://www.instagram.com/adapt_to_life_org/" target="_blank" rel="noopener">Instagram</a>. © 2026 · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · v0.9.0-beta</p></div></div>`;
 }
 
 /** Render output for any unknown route, id or key. */
@@ -3849,7 +3849,8 @@ export async function warmTurnstile(form) {
 }
 /** The form's Turnstile token. It only shows a challenge when Cloudflare asks for one.
     A token made as the form opened is used once (tokens last five minutes); otherwise a fresh one.
-    "" when the check could not run; the server then decides (production refuses). */
+    "" when the check could not run; sendForm then stops before posting, except on a
+    local dev host, where the widget can't run and the server decides. */
 export async function turnstileToken(form) {
   const ts = await turnstileApi();
   if (!ts) return "";
@@ -3873,6 +3874,12 @@ export async function turnstileToken(form) {
     ts.execute(box._wid);
     setTimeout(() => done(""), 30000);
   });
+}
+// The site's Turnstile widget allows only the live and preview hostnames, so on these
+// local dev hosts the check never runs. Only here may a form post without a token.
+const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export function isLocalDevHost(hostname) {
+  return LOCAL_DEV_HOSTS.has(String(hostname || "").toLowerCase());
 }
 function formStatus(form) {
   let st = $(".fm-status", form);
@@ -3907,6 +3914,15 @@ async function sendForm(form) {
     body.sid = form._sid;
     body.source = form.getAttribute("data-source") || "asnm-site";
     body.cf_token = await turnstileToken(form);
+    // No token means the check never ran (blocked script, timeout). Posting would only
+    // earn a 403, so say so here and leave the button usable for a retry.
+    if (!body.cf_token && !isLocalDevHost(location.hostname)) {
+      const err = new Error(
+        "The spam check didn't finish. Reload the page and try again.",
+      );
+      err.fromServer = true; // show this message, not the connection fallback
+      throw err;
+    }
     const r = await fetch(form.getAttribute("data-send"), {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -3918,7 +3934,8 @@ async function sendForm(form) {
       err.fromServer = true;
       throw err;
     }
-    // The letter: a new signup confirms its email first (beehiiv sends the confirmation).
+    // The letter: a new signup is on the Resend list straight away (single opt-in, no
+    // confirmation email), so the reply says they are subscribed.
     const letter = form.matches("[data-letter]");
     formDone(
       form,
@@ -4443,8 +4460,8 @@ function boot() {
     }
   });
 
-  // Back from the letter's confirmation email (beehiiv's Opt-in Redirect URL, /?confirmed=1):
-  // that moment has its own page, before the first draw.
+  // /?confirmed=1, the old email provider's opt-in redirect: kept so links already in
+  // inboxes still land on their own page, before the first draw.
   if (
     location.pathname === "/" &&
     new URLSearchParams(location.search).get("confirmed") === "1"

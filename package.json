@@ -11,7 +11,8 @@
 		"deploy:staging": "npx wrangler@4 preview src/staging.js --config wrangler.json --name staging",
 		"check:release": "node scripts/check-release-secrets.mjs",
 		"preview": "npm run dev",
-		"test": "node --test"
+		"test": "node --test",
+		"test:e2e": "npm --prefix e2e test"
 	},
 	"dependencies": {
 		"auto-text-size": "^0.2.3"
