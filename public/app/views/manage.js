@@ -106,11 +106,11 @@ function login(message = "") {
   };
 }
 
-function chooser(organizations) {
+function chooser(organizations, authSource) {
   return {
     title: site(PAGES.manage.title),
     description: PAGES.manage.description,
-    html: `<section class="om"><div class="om-head"><h1 tabindex="-1">Your organizations</h1><p>Choose an organization to review its public details.</p></div><div class="om-list">${organizations.map((organization) => `<a class="om-org" href="/manage/organizations/${esc(organization.id)}"><span>${esc(organization.name)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}</div><button class="om-signout btn btn--line" type="button">Sign out</button></section>`,
+    html: `<section class="om"><div class="om-head"><h1 tabindex="-1">Your organizations</h1><p>Choose an organization to review its public details.</p></div><div class="om-list">${organizations.map((organization) => `<a class="om-org" href="/manage/organizations/${esc(organization.id)}"><span>${esc(organization.name)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}</div><button class="om-signout btn btn--line" data-auth-source="${esc(authSource || "organization")}" type="button">Sign out</button></section>`,
   };
 }
 
@@ -190,7 +190,7 @@ export async function render(ctx) {
   if (!session.result.ok) return login(session.body.error || "");
   const organizations = session.body.organizations || [];
   if (path === "/manage" || path === "/manage/organizations")
-    return chooser(organizations);
+    return chooser(organizations, session.body.authSource);
   const itemMatch = path.match(
     /^\/manage\/(programs|events)\/([a-z0-9-]{1,80})$/i,
   );
@@ -314,7 +314,7 @@ export function mount(root) {
   const offSeasons = wireSeasons(root);
   const signout = async () => {
     await fetch("/api/org-auth/signout", { method: "POST" });
-    A.nav("/manage", { replace: true });
+    location.assign("/manage");
   };
   const form = root.querySelector(".om-login");
   if (form) {
