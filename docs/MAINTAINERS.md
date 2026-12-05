@@ -7,8 +7,9 @@ Cloudflare settings. Contributors don't need any of this; start with the
 
 The canonical site for **adaptivesportsnearme.com**: the Airbnb-style directory design, a
 Cloudflare Worker with a **D1 data plane**, a cron maintenance pipeline, and an installable
-PWA. Production runs the full directory (`PRELAUNCH=false`) on `asnm-db`; staging runs the
-same code on `asnm-db-staging`.
+PWA. Production runs on `asnm-db` behind the beta gate (`PRELAUNCH=true`, beta testers only,
+matching `wrangler.json`); staging runs the same code on `asnm-db-staging` with the full
+directory open (`PRELAUNCH=false`).
 
 ## UI icons
 
@@ -181,7 +182,7 @@ supplied, but dev, like staging, mails only the team addresses in `MAIL_ALLOW`
 public/index.html      the site (self-contained design; hydrates real data from /api/*)
 public/manifest.json   PWA manifest (installable, mobile + desktop)
 public/sw.js           service worker (offline shell, network-first API)
-src/index.js           Worker: routing, forms (beehiiv, shared intake), config, cron entry
+src/index.js           Worker: routing, forms (Resend, shared intake), config, cron entry
 src/data.js            /api/programs /api/orgs/:id /api/stats (D1 reads + freshness decay)
 src/pipeline.js        cron lanes: validate every 2h; dispatch hourly rotates enrich, classify, geocode, resolve (src/lanes/)
 src/admin-access.js    /api/admin-auth/* and /api/admin-data/* passwordless admin dashboard
@@ -210,7 +211,7 @@ the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.
 | | prod (`adaptivesportsnearme`) | staging preview (`adaptivesportsnearme`) |
 |---|---|---|
 | URL | adaptivesportsnearme.com | staging-adaptivesportsnearme.adapt-to-life.workers.dev |
-| Gate | `PRELAUNCH=false` (full directory) | `PRELAUNCH=false` (full directory) |
+| Gate | `PRELAUNCH=true` (beta testers only, during the beta) | `PRELAUNCH=false` (full directory) |
 | D1 | asnm-db + atl-intake | asnm-db-staging (DB + INTAKE) |
 | Crons | validate every 2h / dispatch hourly | None (HTTP-only entrypoint) |
 | Deploys from | `main`, explicit, locked | `staging` |
@@ -219,7 +220,7 @@ the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.
 
 - `staging` is the student integration branch — closest to the tester. Branch off it. Open pull requests **into `staging`**.
 - `main` is the production recipe and deploys to the live site on every push. Default branch stays `main`. Do not PR into it. Do not merge to it casually.
-- Production runs with `PRELAUNCH=false`; a push to `main` deploys the current production recipe.
+- Production runs with `PRELAUNCH=true` during the beta (only beta testers get past the front door); a push to `main` deploys the current production recipe.
 - Students: [docs/STUDENTS.md](STUDENTS.md). Directory tools: [tools/directory/README.md](../tools/directory/README.md).
 
 The front-end hydrates from `/api/config` + `/api/programs`; if the API is absent or errors,
@@ -250,7 +251,8 @@ with `wrangler versions upload`. Because Worker Previews are isolated from produ
 Versions:
 
 - Staging builds do not become the production Worker's newest uploaded version.
-- Preview secrets are configured separately from production secrets — do not assume production secrets are inherited. A new `staging` Preview starts with no secrets and needs the required entries from `config/production-secrets.json` (such as `RESEND_API_KEY`, `NEWSLETTER_LINK_SECRET`, `RESEND_WEBHOOK_SECRET`, `TURNSTILE_SECRET_KEY`, and `ADMIN_AUTH_SIGNING_KEY` / `ORG_AUTH_SIGNING_KEY` / `PROFILE_SIGNING_KEY`). Set them via the Worker's Preview base config in Cloudflare, pass `--secrets-file` on deploy, or run `npx wrangler@4 preview secret put <NAME> --name staging` once the `staging` Preview exists.
+- Preview secrets are configured separately from production secrets — do not assume production secrets are inherited. A new `staging` Preview starts with no secrets. Give it `TURNSTILE_SECRET_KEY` and `ADMIN_AUTH_SIGNING_KEY` / `ORG_AUTH_SIGNING_KEY` / `PROFILE_SIGNING_KEY` via the Worker's Preview base config in Cloudflare, `--secrets-file` on deploy, or `npx wrangler@4 preview secret put <NAME> --name staging` once the `staging` Preview exists.
+- Staging Previews deliberately run **without** `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET` (Faisal, 2026-12-04; `staging_preview_unset` in `config/production-secrets.json`). See [Staging Previews send no email](#staging-previews-send-no-email).
 - Preview URLs are served at `https://staging-adaptivesportsnearme.adapt-to-life.workers.dev`
   and, once `wrangler.json`'s `previews_enabled: true` custom-domain setting is deployed from
   `main`, at `https://staging.adaptivesportsnearme.com`.
@@ -290,7 +292,7 @@ the safeguard below.
 - After any change to the deployed Worker, open https://adaptivesportsnearme.com/robots.txt:
   production says `Allow: /`; staging settings say `Disallow: /`.
 
-Production uses `ENV_NAME=production`, `PRELAUNCH=false`, `asnm-db` for `DB` and
+Production uses `ENV_NAME=production`, `PRELAUNCH=true` (during the beta), `asnm-db` for `DB` and
 `atl-intake` for `INTAKE`. Staging uses `ENV_NAME=staging`,
 `PRELAUNCH=false`, and `asnm-db-staging` for both `DB` and `INTAKE`. Its entrypoint
 exports only `fetch`. Worker Previews do not update the production Worker's routes or cron
@@ -323,13 +325,12 @@ When switching Cloudflare Workers Builds over from legacy `versions upload`:
    (Wrangler 4.135.0+ is required for `previews` and `previews_enabled`) and set the
    Preview build command (restricted to the `staging` branch) to
    `npx wrangler@4 preview src/staging.js --config wrangler.json --name staging`.
-2. Configure Preview runtime secrets for `staging` (the required keys in
-   `config/production-secrets.json`, including `RESEND_API_KEY`, `NEWSLETTER_LINK_SECRET`,
-   `RESEND_WEBHOOK_SECRET`, `TURNSTILE_SECRET_KEY`, and `ADMIN_AUTH_SIGNING_KEY` /
-   `ORG_AUTH_SIGNING_KEY` / `PROFILE_SIGNING_KEY`). Previews do not inherit production
-   secrets, so the first staging Preview starts with none: set them via Preview base config
-   or `--secrets-file`, or run `npx wrangler@4 preview secret put <NAME> --name staging`
-   right after the first Preview exists.
+2. Configure Preview runtime secrets for `staging`: `TURNSTILE_SECRET_KEY` and
+   `ADMIN_AUTH_SIGNING_KEY` / `ORG_AUTH_SIGNING_KEY` / `PROFILE_SIGNING_KEY`. Leave the email
+   sending and webhook keys unset ([Staging Previews send no email](#staging-previews-send-no-email)).
+   Previews do not inherit production secrets, so the first staging Preview starts with none:
+   set them via Preview base config or `--secrets-file`, or run
+   `npx wrangler@4 preview secret put <NAME> --name staging` right after the first Preview exists.
 3. Deploy `main` with the `previews_enabled: true` route change so Cloudflare
    provisions the wildcard custom-domain certificate and routes `staging.adaptivesportsnearme.com`
    to the `staging` Preview (confirm no conflicting DNS record or route exists and
@@ -355,6 +356,7 @@ The rule: **sites send through Resend, people answer in Google Workspace.**
   values>`, `invite:<digest of the address>`, `welcome:<signup claim key>`, `intake:<intake id>`.
 - **Staging, preview and dev** (`ENV_NAME` not `production`) mail only addresses on `MAIL_ALLOW`, and
   only those addresses can join or leave the real list there. Anything else is logged and dropped.
+  The `staging` Worker Preview goes further and holds no email sending or webhook key at all; see below.
 - **Sign-in links** are limited to 3 per address per 15 minutes (`src/signin-limit.js`), on top of the
   per-IP form limiter. The profile notice goes out only when a save changed something.
 - **The newsletter.** `/api/subscribe` (the `asnm-gate` Worker in production) puts the contact in the
@@ -392,6 +394,23 @@ npx wrangler d1 execute atl-intake --config wrangler.json --remote --file db/mig
 Going back to Gmail is a config change only: `MAIL_TRANSPORT=gmail` and
 `MAIL_FROM=hello@adaptivesportsnearme.com` (Gmail sends only as `GMAIL_FROM`).
 
+### Staging Previews send no email
+
+Since 2026-12-04 (Faisal) the `staging` Worker Preview runs without `RESEND_API_KEY`
+and `RESEND_WEBHOOK_SECRET`. Its `MAIL_TRANSPORT` stays `resend`, so a
+missing key fails closed: nothing falls back to Cloudflare Email or Gmail, and nothing on a
+preview can touch the live Resend list. What that means on staging:
+
+- The sign-in routes (`/api/beta-auth/request-link`, `/api/profile-auth/request-link`,
+  `/api/org-auth/request-link`, `/api/admin-auth/request-link`) answer 503.
+- `/api/subscribe` answers 503 and never writes a Resend contact.
+- `/api/resend-events` answers 503.
+- Program, organization and event confirmations are not sent; each one is recorded in
+  `send_failures` as "Mail transport is not configured".
+- The feedback "email me when this ships" confirmation is skipped.
+
+`test/staging-no-resend.test.js` pins this behavior.
+
 ## Secrets (per worker)
 
 The production list lives in `config/production-secrets.json`: `ADMIN_AUTH_SIGNING_KEY`,
@@ -409,7 +428,9 @@ stays unset on purpose: beta sessions are signed with `ADMIN_AUTH_SIGNING_KEY`. 
 that isn't on the list.
 
 `adaptivesportsnearme` is one Worker for production and the staging previews: set its
-secrets the way [Deploy](#deploy) describes, never in the Cloudflare dashboard. `asnm-gate`
+secrets the way [Deploy](#deploy) describes, never in the Cloudflare dashboard. The `staging`
+Preview leaves the email sending and webhook keys unset (`staging_preview_unset` in
+`config/production-secrets.json`). `asnm-gate`
 is a separate Worker with no previews: `npx wrangler secret put NAME --config wrangler.gate.json`.
 
 ## Maintaining the data
@@ -426,13 +447,13 @@ is a separate Worker with no previews: `npx wrangler secret put NAME --config wr
 
 ## Agents and staff
 
-Agents use the shared [GitHub discipline](https://github.com/Tranel-Labs/agentos/blob/main/skills/github-publication-review/SKILL.md), merged by Alec through [AgentOS #742](https://github.com/Tranel-Labs/agentos/pull/742). The standing staging-first rule also covers ATL and Adapt Body Shop's Hydrogen storefront. Keep one shared skill source, not per-bot variants; merged source is not proof of every runtime's adoption. Faisal N is the website reviewer/approver; a green check is not his approval or production-release permission.
+Agents use the shared [GitHub discipline](https://github.com/Tranel-Labs/agentos/blob/main/skills/github-publication-review/SKILL.md), merged by Alec through [AgentOS #742](https://github.com/Tranel-Labs/agentos/pull/742). The standing staging-first rule also covers ATL and Adapt Body Shop's Hydrogen storefront. Keep one shared skill source, not per-bot variants; merged source is not proof of every runtime's adoption. No single person is a mandatory reviewer or releaser: `.github/CODEOWNERS` names no code owner, so pull requests into `staging` and `staging` → `main` release PRs do not wait on one person's approval. A green check is still not a release decision; a release needs a maintainer's explicit go.
 
 Students: start with [docs/STUDENTS.md](STUDENTS.md). Short version:
 
 - Branch off `staging`.
 - Open a pull request **into `staging`**.
-- Feature/fix PRs never target `main`. Only the project lead opens a separately approved `staging` → `main` release PR after staging acceptance.
+- Feature/fix PRs never target `main`. A maintainer opens a separately reviewed `staging` → `main` release PR after staging acceptance.
 - Never deploy production (`adaptivesportsnearme`). Never write `asnm-db`. Live public count stays 2,593.
 - Tester: https://staging-adaptivesportsnearme.adapt-to-life.workers.dev
 - Live (locked): https://adaptivesportsnearme.com

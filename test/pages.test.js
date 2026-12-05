@@ -335,6 +335,17 @@ test("the page policy lets the map load: MapLibre's blob: worker and the map sty
   }
 });
 
+test("the page policy permits the site's analytics and accessibility services", async () => {
+  const response = await serve("/", { ASSETS: assets() });
+  const policy = Object.fromEntries((response.headers.get("content-security-policy") || "")
+    .split(";").map((directive) => directive.trim().split(/\s+/))
+    .map(([name, ...sources]) => [name, sources]));
+  assert.ok(policy["script-src"].includes("https://static.cloudflareinsights.com"));
+  for (const origin of ["https://api.userway.org", "https://fonts.googleapis.com", "https://cloudflareinsights.com"]) {
+    assert.ok(policy["connect-src"].includes(origin), origin);
+  }
+});
+
 test("servePage: an organization or grant id with no listing is a 404; a listed one is a 200 titled with its name", async () => {
   const { sql, DB } = database();
   try {

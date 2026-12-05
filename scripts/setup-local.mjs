@@ -39,7 +39,7 @@ for (const file of files) {
     const out = String(e.stdout || "") + String(e.stderr || "");
     // db/schema.sql can fall behind the real database, so the migrations run after it.
     // A migration whose change is already in schema.sql reports a duplicate and is skipped.
-    if (/duplicate column name|already exists/.test(out)) {
+    if (/duplicate column name|already exists|columns but \d+ values were supplied/.test(out)) {
       console.log("skipped " + file + " (already in the schema)");
       continue;
     }
@@ -47,4 +47,4 @@ for (const file of files) {
     throw new Error("setup stopped at " + file);
   }
 }
-console.log("\nDone. Run `npm run dev` and open http://localhost:8888");
+console.log("\nDone. Run `npm run dev` and open http://localhost:8787");
