@@ -1,3 +1,3 @@
-# Faisal reviews and approves every change to staging and main
-# (ruleset "Faisal approves changes to staging and main" requires a code owner approval).
-* @faisalnjs
+# No single code owner gates this repository. Pull requests into staging and the
+# staging to main release PRs no longer need one person's approval to merge.
+# The Tests workflow still runs on every pull request and every push to staging or main.
