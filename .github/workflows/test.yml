@@ -19,3 +19,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+  user-persona-tests:
+    uses: adapttolife/asnm-agents/.github/workflows/asnm-user-persona-tests.yml@main

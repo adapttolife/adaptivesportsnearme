@@ -11,9 +11,7 @@ API for orgs to push new/updated data to our db
 
 scripted tester bots to test site features, run on pi? different personas, scenarios and tests for each feature, run on every merge to main branch
 
-for submitting new organizations, programs, events, an email and/or phone number that the reporter can be reached at is required. account creation in order to submit, turnstile to submit, virustotal for scanning website URLs in input forms?
-
-move drive waivers service account back to ATL Google Workspace
+virustotal for scanning website URLs in input forms?
 
 for filler scripts: generate follow-up report every 200 runs to notify Alec about the holes still remaining in the database (they need human review). filled percentages in the report
 
