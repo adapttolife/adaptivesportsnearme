@@ -38,6 +38,13 @@ jobs:
           cache-dependency-path: e2e/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Verify staging Access secrets are configured
+        run: |
+          test -n "$CF_ACCESS_CLIENT_ID" || { echo "CF_ACCESS_CLIENT_ID is missing"; exit 1; }
+          test -n "$CF_ACCESS_CLIENT_SECRET" || { echo "CF_ACCESS_CLIENT_SECRET is missing"; exit 1; }
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       - run: npm run test:staging
         env:
           ASNM_TARGET: staging

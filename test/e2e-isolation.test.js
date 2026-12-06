@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { installOriginScopedAccess } from "../e2e/helpers/access.mjs";
+import { installWriteGuard } from "../e2e/helpers/guard.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -58,6 +60,99 @@ test("e2e/ never uses context-wide extraHTTPHeaders (prevents Access token leaka
       `${rel} must use origin-scoped route headers, never extraHTTPHeaders`,
     );
   }
+});
+
+test("browser Access routing adds service-token headers only to the target origin", async () => {
+  const targetOrigin = "https://staging.adaptivesportsnearme.com";
+  let routePattern;
+  let routeHandler;
+
+  await installOriginScopedAccess(
+    {
+      route: async (pattern, handler) => {
+        routePattern = pattern;
+        routeHandler = handler;
+      },
+    },
+    targetOrigin,
+    {
+      CF_ACCESS_CLIENT_ID: "client-id",
+      CF_ACCESS_CLIENT_SECRET: "client-secret",
+    },
+  );
+
+  assert.equal(routePattern, "**/*");
+
+  const targetRequest = {
+    url: () => `${targetOrigin}/near/Troy`,
+    headers: () => ({ accept: "text/html" }),
+  };
+  let targetOptions;
+  await routeHandler({
+    request: () => targetRequest,
+    continue: async (options) => {
+      targetOptions = options;
+    },
+  });
+
+  assert.deepEqual(targetOptions.headers, {
+    accept: "text/html",
+    "CF-Access-Client-Id": "client-id",
+    "CF-Access-Client-Secret": "client-secret",
+  });
+
+  const externalRequest = {
+    url: () => "https://fonts.example.test/font.woff2",
+    headers: () => ({ accept: "font/woff2" }),
+  };
+  let externalOptions = "not-called";
+  await routeHandler({
+    request: () => externalRequest,
+    continue: async (options) => {
+      externalOptions = options;
+    },
+  });
+
+  assert.equal(externalOptions, undefined);
+});
+
+test("browser write guard blocks target writes without affecting other origins", async () => {
+  const targetOrigin = "https://staging.adaptivesportsnearme.com";
+  let routeHandler;
+
+  await installWriteGuard(
+    {
+      route: async (pattern, handler) => {
+        assert.equal(pattern, "**/*");
+        routeHandler = handler;
+      },
+    },
+    { origin: targetOrigin, canWrite: false },
+  );
+
+  let blockedReason;
+  await routeHandler({
+    request: () => ({
+      url: () => `${targetOrigin}/api/profile/save`,
+      method: () => "POST",
+    }),
+    abort: async (reason) => {
+      blockedReason = reason;
+    },
+  });
+  assert.equal(blockedReason, "blockedbyclient");
+
+  let externalRequestContinued = false;
+  await routeHandler({
+    request: () => ({
+      url: () => "https://fonts.example.test/font.woff2",
+      method: () => "POST",
+    }),
+    continue: async () => {
+      externalRequestContinued = true;
+    },
+  });
+  assert.equal(externalRequestContinued, true);
 });
 
 test("all expected persona and feature bot specs exist under e2e/specs/", () => {

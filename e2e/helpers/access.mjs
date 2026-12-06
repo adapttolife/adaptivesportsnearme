@@ -25,16 +25,24 @@ export async function installOriginScopedAccess(context, targetOrigin, env = pro
   const creds = getAccessCredentials(env);
   if (!creds) return false;
 
-  await context.route(`${targetOrigin}/**`, async (route) => {
+  await context.route("**/*", async (route) => {
     const req = route.request();
-    if (new URL(req.url()).origin !== targetOrigin) {
+    let requestOrigin;
+    try {
+      requestOrigin = new URL(req.url()).origin;
+    } catch {
       await route.continue();
       return;
     }
+
+    if (requestOrigin !== targetOrigin) {
+      await route.continue();
+      return;
+    }
+
     const headers = {
       ...req.headers(),
-      "cf-access-client-id": creds.clientId,
-      "cf-access-client-secret": creds.clientSecret,
+      ...accessHeadersForUrl(req.url(), targetOrigin, env),
     };
     await route.continue({ headers });
   });

@@ -10,14 +10,27 @@ const TELEMETRY_PATHS = [/^\/cdn-cgi\/rum(?:$|\?)/, /^\/api\/a\/send(?:$|\?)/];
 export async function installWriteGuard(context, target) {
   if (target.canWrite) return;
 
-  await context.route(`${target.origin}/**`, async (route) => {
+  await context.route("**/*", async (route) => {
     const req = route.request();
+    let requestUrl;
+    try {
+      requestUrl = new URL(req.url());
+    } catch {
+      await route.continue();
+      return;
+    }
+
+    if (requestUrl.origin !== target.origin) {
+      await route.continue();
+      return;
+    }
+
     const method = req.method().toUpperCase();
     if (SAFE_METHODS.has(method)) {
       await route.fallback();
       return;
     }
-    const pathname = new URL(req.url()).pathname;
+    const pathname = requestUrl.pathname;
     if (TELEMETRY_PATHS.some((re) => re.test(pathname))) {
       // Quietly sink analytics beacons on read-only runs so bots don't pollute
       // production visit counts or trigger ERR_BLOCKED_BY_CLIENT console errors.
