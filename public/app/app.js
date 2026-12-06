@@ -2436,8 +2436,7 @@ function setBackgroundInert(on) {
 }
 /** Traps Tab inside el, makes the page behind inert, returns release() (restores focus to the opener). */
 const TRAPS = []; // open focus traps, newest last: only the newest one handles Tab
-export function trapFocus(el) {
-  const opener = document.activeElement;
+export function trapFocus(el, opener = document.activeElement) {
   setBackgroundInert(true);
   TRAPS.push(el);
   const items = () =>
@@ -2464,7 +2463,8 @@ export function trapFocus(el) {
   };
   document.addEventListener("keydown", onKey, true);
   // Focus the dialog's heading (so a tap open paints no ring), unless a field asks for it.
-  if (!el.contains(document.activeElement)) {
+  const focusInitial = () => {
+    if (TRAPS[TRAPS.length - 1] !== el || el.contains(document.activeElement)) return;
     let t = $("[data-autofocus]", el);
     if (!t) {
       t = $("h2", el);
@@ -2472,7 +2472,9 @@ export function trapFocus(el) {
     }
     t = t || items()[0];
     if (t) t.focus({ preventScroll: true });
-  }
+  };
+  focusInitial();
+  requestAnimationFrame(focusInitial);
   let done = false;
   return function release({ restore = true } = {}) {
     if (done) return;
@@ -2529,13 +2531,14 @@ export function showOverlay({
   label,
   onClose,
   scrim = true,
+  opener = document.activeElement,
 } = {}) {
   closeOverlay({ restore: false, mode: "swap" });
   const host = $("#overlay");
   host.innerHTML = `${scrim ? '<div class="ov-scrim" data-close></div>' : ""}<div class="ov ${esc(cls)}" role="dialog" aria-modal="true"${labelledby ? ` aria-labelledby="${esc(labelledby)}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>${html}</div>`;
   const el = $(".ov", host);
   document.body.classList.add("ov-open");
-  const release = trapFocus(el);
+  const release = trapFocus(el, opener);
   OV = { name, el, release, onClose };
   T.crumb("sheet", name);
   return el;
@@ -2788,7 +2791,7 @@ function installDrawerSwipes() {
 }
 
 /** Search sheet. preset: { place, sport } */
-export async function openSearch(preset = {}) {
+export async function openSearch(preset = {}, opener = document.activeElement) {
   await loadData();
   const st = {
     sport: preset.sport && NAMES[preset.sport] ? preset.sport : "",
@@ -2816,6 +2819,7 @@ export async function openSearch(preset = {}) {
     name: "search",
     cls: "ov--sheet ov--search",
     labelledby: "ss-h",
+    opener,
     html: `<form class="ss" data-sheet novalidate><div class="ss-top"><button type="button" class="iconbtn" data-close aria-label="Close">${icon("x", 24)}</button><h2 id="ss-h">Search</h2></div>
 <div class="ss-body"><h3 class="ss-q">Where?</h3><label class="ss-label" for="ss-where">City, state or ZIP</label><input id="ss-where" class="input" name="place" value="${esc(preset.place || "")}" autocomplete="off" enterkeyhint="search" data-suggest="ss-list" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ss-list" aria-describedby="ss-err" data-autofocus><p class="ferr" id="ss-err" hidden></p><div class="dym" hidden></div><div class="suggest" id="ss-list" role="listbox" aria-label="Places" hidden></div>
 <h3 class="ss-q">Organization name <span class="ss-opt">(optional)</span></h3><label class="ss-label" for="ss-organization">Search organizations</label><input id="ss-organization" class="input" name="organization" autocomplete="off" enterkeyhint="search" placeholder="Organization name">
@@ -4132,6 +4136,7 @@ function boot() {
                 sport: op.getAttribute("data-sport") || "",
               }
             : await pagePreset(),
+          op,
         );
       else if (w === "sports")
         await openSportsSheet(

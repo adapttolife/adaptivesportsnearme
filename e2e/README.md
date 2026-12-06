@@ -14,7 +14,7 @@ This folder is isolated from the root `package.json` on purpose so `npm ci && np
 | `specs/03-derek-veteran.spec.js` | Derek (Rural Veteran) | Wide radius (`?mi=250`), distance chips, interactive state map (`.mp-stage.is-ready` + canvas, zero CSP errors), Veteran-Owned Businesses |
 | `specs/04-priya-a11y.spec.js` | Priya (Keyboard & Screen-Reader) | WCAG 2.2 AA `@axe-core/playwright` scan on 6 core pages, search sheet & drawer focus trap + Escape restore, sport guides, 404s |
 | `specs/05-jordan-clinician.spec.js` | Jordan (Rehab Clinician) | Empty-state fallback (`/sports/skiing?st=FL`), `/events`, `/events.ics`, `/events.xml`, gibberish search copy, `/update/:uuid?fix=1` |
-| `specs/06-sam-director.spec.js` | Coach Sam (Program Director) | Inline form validation on `/add/organization` and `/add/event`, `https://` check, `/manage` sign-in screen, local-only `[BOT-TEST]` submit |
+| `specs/06-sam-director.spec.js` | Coach Sam (Program Director) | Account gates on `/add/organization` and `/add/event`, `/manage` sign-in screen, authenticated local-only `[BOT-TEST]` submit |
 | `specs/07-feedback-and-robots.spec.js` | Robots & Community Feedback | Ungated `/robots.txt` contract on all environments, `/feedback` board & tabs, `/api/feedback` 200/404, local-only ticket creation |
 
 ## Run on your computer (local sample data)
