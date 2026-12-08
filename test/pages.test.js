@@ -490,7 +490,7 @@ test("the retired home card address redirects to the current card, and can chang
     );
     assert.equal(
       response.headers.get("location"),
-      `${ORIGIN}/og/home-lineup.png`,
+      `${ORIGIN}/og/home-lake.png`,
     );
   }
 });
