@@ -198,3 +198,8 @@ test("versioned hero posters match HTML <source> dimensions and _headers caches 
   const headers = readText("public/_headers");
   assert.match(headers, /\/beta\/hero-world\.js\n\s+Cache-Control:/);
 });
+
+test("prelaunchGate allows /beta/art/ manifest JSON for unauthenticated visitors", () => {
+  const worker = readText("src/index.js");
+  assert.match(worker, /path\.startsWith\("\/beta\/art\/"\)/);
+});

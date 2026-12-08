@@ -3129,6 +3129,7 @@ async function prelaunchGate(request, env, url, ctx) {
   const asset =
     !analytics &&
     (/\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?|map)$/i.test(path) ||
+      path.startsWith("/beta/art/") ||
       path.startsWith("/app/") ||
       path.startsWith("/assets/"));
   if (admin || beta || asset) return null;
