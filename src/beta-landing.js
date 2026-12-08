@@ -318,7 +318,7 @@ export function renderBetaLandingHtml(authScript) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:ital,wght@0,400..900;1,500&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/beta/beta-landing.css?v=11">
+<link rel="stylesheet" href="/beta/beta-landing.css?v=12">
 </head>
 <body>
 <header class="beta-nav">
@@ -328,8 +328,8 @@ export function renderBetaLandingHtml(authScript) {
       <span>Adaptive Sports Near Me</span>
     </a>
     <nav class="beta-nav__links" aria-label="Page sections">
-      <a href="#preview">Preview</a>
-      <a class="beta-nav__hide-sm" href="#inside">What&rsquo;s inside</a>
+      <a class="beta-nav__hide-sm" href="#preview">Preview</a>
+      <a class="beta-nav__hide-md" href="#inside">What&rsquo;s inside</a>
       <button type="button" class="beta-nav__cta" data-open-access>Request beta</button>
     </nav>
   </div>
