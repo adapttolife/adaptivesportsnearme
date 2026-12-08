@@ -108,24 +108,32 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 0.7rem;
+  min-width: 0;
   color: var(--ink);
   text-decoration: none;
   font-weight: 800;
   font-size: clamp(1.02rem, 1.4vw, 1.15rem);
+  line-height: 1.15;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 .beta-nav__brand img {
   width: 34px;
   height: 32px;
+  flex-shrink: 0;
   display: block;
+}
+.beta-nav__brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .beta-nav__links {
   display: flex;
   align-items: center;
-  gap: clamp(0.65rem, 2vw, 1.5rem);
+  flex-shrink: 0;
+  gap: clamp(0.85rem, 2vw, 1.5rem);
 }
-.beta-nav__links a,
-.beta-nav__links button {
+.beta-nav__links a {
   display: inline-flex;
   align-items: center;
   min-height: 40px;
@@ -134,35 +142,48 @@ main {
   font-weight: 700;
   color: var(--ink);
   text-decoration: none;
-  background: none;
-  border: 0;
   padding: 0.35rem 0;
+  white-space: nowrap;
   cursor: pointer;
 }
-.beta-nav__links a:hover,
-.beta-nav__links button:hover {
+.beta-nav__links a:hover {
   text-decoration: underline;
   text-underline-offset: 0.22em;
 }
-.beta-nav__cta {
+.beta-nav__links .beta-nav__cta {
   display: inline-flex;
   align-items: center;
   min-height: 40px;
-  padding: 0 1rem !important;
+  padding: 0 1.05rem;
+  border: 0;
   border-radius: 999px;
-  background: var(--ink) !important;
-  color: var(--linen) !important;
-  text-decoration: none !important;
+  background: var(--ink);
+  color: var(--linen);
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
   transition: background-color 0.16s ease, transform 0.15s ease;
 }
-.beta-nav__cta:hover {
-  background: var(--pine) !important;
+.beta-nav__links .beta-nav__cta:hover {
+  background: var(--pine);
+  text-decoration: none;
   transform: translateY(-1px);
 }
+@media (max-width: 760px) {
+  .beta-nav__links .beta-nav__hide-md {
+    display: none;
+  }
+}
 @media (max-width: 640px) {
+  .beta-nav__inner {
+    min-height: 58px;
+    gap: 0.75rem;
+  }
   .beta-nav__brand {
-    font-size: 0.96rem;
+    font-size: clamp(0.86rem, 3.9vw, 0.98rem);
     gap: 0.5rem;
   }
   .beta-nav__brand img {
@@ -172,13 +193,28 @@ main {
   .beta-nav__links {
     gap: 0.65rem;
   }
-  .beta-nav__cta {
-    min-height: 36px;
-    padding: 0 0.85rem !important;
-    font-size: 0.86rem !important;
-  }
-  .beta-nav__hide-sm {
+  .beta-nav__links .beta-nav__hide-sm {
     display: none;
+  }
+  .beta-nav__links .beta-nav__cta {
+    min-height: 36px;
+    padding: 0 0.85rem;
+    font-size: 0.86rem;
+  }
+}
+@media (max-width: 360px) {
+  .beta-nav__brand {
+    font-size: 0.82rem;
+    gap: 0.4rem;
+  }
+  .beta-nav__brand img {
+    width: 24px;
+    height: 22px;
+  }
+  .beta-nav__links .beta-nav__cta {
+    min-height: 34px;
+    padding: 0 0.72rem;
+    font-size: 0.8rem;
   }
 }
 
