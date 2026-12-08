@@ -3,7 +3,7 @@
  * glimpse of what sits behind the beta sign-in gate.
  */
 :root {
-  color-scheme: light only;
+  color-scheme: light;
   --ink: #16130f;
   --ink-2: #3c372f;
   --ink-3: #575046;
@@ -25,7 +25,7 @@
   --paint-tile: url("/beta/art/impasto-soft-v6.webp");
   --paint-strong: url("/beta/art/impasto-strong-v6.webp");
   --paint-grain: url("/beta/art/grain-v6.webp");
-  --edge-hero: url("/beta/art/edge-hero.svg");
+  --edge-hero: url("/beta/art/edge-hero.svg?v=2");
   --edge-a: url("/beta/art/edge-a.svg");
   --edge-b: url("/beta/art/edge-b.svg");
   --dab: url("/beta/art/dab.svg");
@@ -33,7 +33,7 @@
     url("/beta/art/deckle-top.svg") 0 0 / 100% 10px no-repeat,
     url("/beta/art/deckle-bottom.svg") 0 100% / 100% 10px no-repeat,
     linear-gradient(#000 0 0) 0 9px / 100% calc(100% - 18px) no-repeat;
-  --edge-h: clamp(26px, 3.2vw, 46px);
+  --edge-h: clamp(28px, 3.4vw, 52px);
 }
 
 *,
@@ -86,16 +86,31 @@ main {
   padding-inline: clamp(1rem, 3.2vw, 2.5rem);
 }
 
-/* ---- Top Bar ----------------------------------------------------------- */
+/* ---- Top Bar (Ardia opaque linen bar + seamless hanging deckle tear) ---- */
 .beta-nav {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(244, 238, 226, 0.94);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(22, 19, 15, 0.09);
-  box-shadow: 0 8px 24px -18px rgba(22, 19, 15, 0.2);
+  background-color: var(--linen);
+  background-image: var(--paint-grain);
+  background-size: 256px;
+  background-blend-mode: soft-light;
+}
+.beta-nav::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 9px;
+  pointer-events: none;
+  background-color: var(--linen);
+  background-image: var(--paint-grain);
+  background-size: 256px;
+  background-blend-mode: soft-light;
+  -webkit-mask: var(--edge-a) 0 0 / 760px 9px repeat-x;
+  mask: var(--edge-a) 0 0 / 760px 9px repeat-x;
+  scale: 1 -1;
 }
 .beta-nav__inner {
   display: flex;
@@ -406,8 +421,7 @@ main {
   object-position: 50% 62%;
 }
 .asnm-hero__dawn { opacity: 0; }
-.asnm-hero__live,
-.asnm-hero__grass {
+.asnm-hero__world {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -418,35 +432,7 @@ main {
   pointer-events: none;
   transition: opacity 0.45s var(--ease-out);
 }
-.asnm-hero__grass { z-index: 3; }
-.asnm-hero.is-live .asnm-hero__live { opacity: 1; }
-.asnm-hero.is-grass .asnm-hero__grass { opacity: 1; }
-.asnm-hero__glow {
-  position: absolute;
-  left: var(--hero-sun-x, 72%);
-  top: var(--hero-sun-y, 27%);
-  width: clamp(260px, 44vw, 700px);
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 244, 214, 0.5), rgba(255, 232, 180, 0.14) 55%, transparent 72%);
-  opacity: 0;
-}
-.asnm-hero__mist {
-  position: absolute;
-  left: -10%;
-  width: 220%;
-  top: calc(var(--hero-horizon, 56%) - 9%);
-  height: 20%;
-  background: url("/beta/art/hero-mist-1600.webp") 0 50% / 50% 100% repeat-x;
-  opacity: 0.46;
-}
-.asnm-hero__mist--b {
-  top: calc(var(--hero-horizon, 56%) - 4%);
-  height: 14%;
-  opacity: 0.3;
-  scale: -1 1;
-}
+.asnm-hero.is-live .asnm-hero__world { opacity: 1; }
 .asnm-hero__scene::before,
 .asnm-hero__scene::after {
   content: "";
@@ -459,17 +445,12 @@ main {
   background-blend-mode: soft-light;
 }
 .asnm-hero__scene::before {
-  top: -1px;
-  height: 14px;
-  background-color: #f4eee2;
-  -webkit-mask: var(--edge-a) 0 100% / 1200px 100% repeat-x;
-  mask: var(--edge-a) 0 100% / 1200px 100% repeat-x;
-  scale: 1 -1;
+  display: none;
 }
 .asnm-hero__scene::after {
   bottom: -1px;
   height: var(--edge-h);
-  background-color: #f5efe4;
+  background-color: var(--linen);
   background-image: var(--paint-tile);
   background-size: 640px;
   -webkit-mask: var(--edge-hero) 0 100% / 1200px 100% repeat-x;
@@ -484,20 +465,39 @@ main {
 }
 
 .asnm-hero__kicker {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   margin: 0 0 0.85rem;
-  padding: 0.32rem 0.78rem;
-  border-radius: 999px;
-  background: rgba(244, 240, 230, 0.9);
-  border: 1px solid rgba(22, 19, 15, 0.14);
+  padding: 5px 11px 6px;
+  background: transparent;
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--pine);
+  color: var(--ink);
+}
+.asnm-hero__kicker::before,
+.asnm-hero__kicker::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  background-color: var(--linen);
+  background-image: var(--paint-tile);
+  background-size: 640px;
+  background-blend-mode: soft-light;
+  -webkit-mask: var(--edge-a) 0 0 / 760px 7px repeat-x, linear-gradient(#000 0 0) 0 6px / 100% 100% no-repeat;
+  mask: var(--edge-a) 0 0 / 760px 7px repeat-x, linear-gradient(#000 0 0) 0 6px / 100% 100% no-repeat;
+}
+.asnm-hero__kicker::before { top: 0; bottom: calc(50% - 1px); }
+.asnm-hero__kicker::after { top: 50%; bottom: 0; scale: 1 -1; -webkit-mask-position: 37% 0, 0 6px; mask-position: 37% 0, 0 6px; }
+.asnm-hero {
+  --tone-fade: 0.85s;
 }
 .asnm-hero__title {
   margin: 0;
@@ -508,17 +508,33 @@ main {
   letter-spacing: -0.05em;
   color: var(--ink);
   max-width: 11ch;
+  transition:
+    color var(--tone-fade) var(--ease-io),
+    text-shadow var(--tone-fade) var(--ease-io);
 }
+@media (prefers-reduced-motion: no-preference) {
+  /* Pre-dawn indigo opening: luminous cream headline until Ardia sunrise brightens the sky */
+  .asnm-hero:not([data-sky="light"]):not(.is-seen):not(.is-fallback) .asnm-hero__title,
+  .asnm-hero[data-sky="dark"] .asnm-hero__title {
+    color: #fcf9f2;
+    text-shadow: 0 1px 2px rgba(8, 12, 26, 0.45), 0 10px 30px rgba(8, 12, 26, 0.34);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asnm-hero { --tone-fade: 0s; }
+}
+/* Ardia torn linen paper slip (.slip) on desktop; clean warm linen wash on mobile */
 .asnm-hero__pill {
-  --slip-x: 14px;
   position: relative;
   isolation: isolate;
   width: fit-content;
-  max-width: calc(24em + 2 * var(--slip-x));
-  margin: 1.2rem 0 0 calc(-1 * var(--slip-x));
-  padding: 11px var(--slip-x) 12px;
-  font-size: clamp(1.14rem, 1.5vw, 1.34rem);
-  line-height: 1.38;
+  max-width: 25.5em;
+  margin: 1.15rem 0 0 -14px;
+  padding: 11px 14px 12px;
+  border-radius: 0;
+  background: transparent;
+  font-size: clamp(1.12rem, 1.48vw, 1.32rem);
+  line-height: 1.42;
   font-weight: 500;
   color: var(--ink);
 }
@@ -529,14 +545,17 @@ main {
   left: 0;
   right: 0;
   z-index: -1;
-  background-color: rgba(244, 240, 230, 0.9);
+  background-color: var(--linen);
   background-image: var(--paint-tile);
   background-size: 640px;
   background-blend-mode: soft-light;
   -webkit-mask: var(--edge-a) 0 0 / 760px 9px repeat-x, linear-gradient(#000 0 0) 0 8px / 100% 100% no-repeat;
   mask: var(--edge-a) 0 0 / 760px 9px repeat-x, linear-gradient(#000 0 0) 0 8px / 100% 100% no-repeat;
 }
-.asnm-hero__pill::before { top: 0; bottom: calc(50% - 1px); }
+.asnm-hero__pill::before {
+  top: 0;
+  bottom: 50%;
+}
 .asnm-hero__pill::after {
   top: 50%;
   bottom: 0;
@@ -554,53 +573,55 @@ main {
 }
 
 .asnm-hero__emblems {
+  position: relative;
+  isolation: isolate;
   list-style: none;
   display: inline-grid;
   grid-template-columns: repeat(8, 34px);
   align-items: center;
-  gap: 6px;
-  margin: 1.25rem 0 0;
-  padding: 6px;
-  border-radius: 12px;
-  background: rgba(249, 247, 242, 0.9);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(22, 19, 15, 0.1);
-  box-shadow: 0 8px 22px -14px rgba(22, 19, 15, 0.28);
+  gap: 8px;
+  margin: 1.25rem 0 0 -10px;
+  padding: 9px 12px;
+  background: transparent;
   color: var(--ink);
 }
+.asnm-hero__emblems::before,
+.asnm-hero__emblems::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  background-color: var(--linen);
+  background-image: var(--paint-tile);
+  background-size: 640px;
+  background-blend-mode: soft-light;
+  -webkit-mask: var(--edge-a) 0 0 / 760px 8px repeat-x, linear-gradient(#000 0 0) 0 7px / 100% 100% no-repeat;
+  mask: var(--edge-a) 0 0 / 760px 8px repeat-x, linear-gradient(#000 0 0) 0 7px / 100% 100% no-repeat;
+}
+.asnm-hero__emblems::before { top: 0; bottom: 50%; }
+.asnm-hero__emblems::after { top: 50%; bottom: 0; scale: 1 -1; -webkit-mask-position: 42% 0, 0 7px; mask-position: 42% 0, 0 7px; }
 .asnm-hero__emblems li {
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
-  padding: 6px;
-  border-radius: 8px;
-  background: rgba(22, 19, 15, 0.055);
-  border: 1px solid rgba(22, 19, 15, 0.065);
+  padding: 4px;
 }
 .asnm-hero__emblems .asnm-fig {
   width: 100%;
   height: 100%;
-  opacity: 0.92;
+  opacity: 0.96;
 }
 
-/* Floating Beta Sign-In Card (above the fold on desktop, right below lake on mobile) */
+/* Floating Beta Sign-In Card (warm linen gallery card — zero compositor backdrop-filter drag!) */
 .beta-card {
   position: relative;
   padding: clamp(1.4rem, 2.3vw, 1.85rem);
-  border-radius: 18px;
-  background-color: rgba(249, 247, 242, 0.96);
-  background-image: var(--paint-tile);
-  background-size: 540px;
-  background-blend-mode: soft-light;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(22, 19, 15, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    0 2px 6px rgba(22, 19, 15, 0.08),
-    0 28px 60px -22px rgba(17, 75, 79, 0.42);
+  border-radius: 22px;
+  background: rgba(245, 241, 233, 0.93);
+  border: 1px solid rgba(22, 19, 15, 0.08);
+  box-shadow: 0 18px 36px -14px rgba(22, 19, 15, 0.30);
   color: var(--ink);
 }
 .beta-card__eyebrow {
@@ -727,12 +748,22 @@ main {
     max-width: 100%;
     margin-inline-start: 0;
     padding: 10px 14px;
-    background: rgba(247, 244, 238, 0.84);
-    border: 1px solid rgba(22, 19, 15, 0.08);
-    border-radius: 12px;
+    background: rgba(247, 244, 238, 0.78);
+    border: 1px solid rgba(22, 19, 15, 0.06);
+    border-radius: 14px;
   }
   .asnm-hero__pill::before,
   .asnm-hero__pill::after {
+    display: none;
+  }
+  .asnm-hero__emblems {
+    margin-inline-start: 0;
+    background: rgba(247, 244, 238, 0.80);
+    border: 1px solid rgba(22, 19, 15, 0.06);
+    border-radius: 14px;
+  }
+  .asnm-hero__emblems::before,
+  .asnm-hero__emblems::after {
     display: none;
   }
 }
@@ -776,25 +807,36 @@ main {
   }
   .asnm-hero__pill {
     margin-top: 0.65rem;
-    font-size: 1.02rem;
-    line-height: 1.35;
+    font-size: 0.98rem;
+    line-height: 1.38;
   }
-  /* Leave open middle window over the 760px lake panorama so the moving boat, skier & dock shine */
+  /* Ardia-style compact single-row CTA over the low grass rim: leaves a huge uninterrupted lake & shoreline window! */
   .asnm-hero__actions {
-    margin-top: 16.2rem;
-    flex-direction: column;
+    margin-top: 23.2rem;
+    flex-direction: row;
+    flex-wrap: nowrap;
     align-items: stretch;
+    gap: 8px;
   }
   .asnm-btn-split {
-    justify-content: space-between;
+    --h: 48px;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 0.90rem;
+  }
+  .asnm-btn-split__meta {
+    display: none;
   }
   .asnm-hero__emblems {
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
     width: 100%;
     gap: 5px;
-    margin-top: 0.75rem;
-    padding: 6px;
+    margin: 2.2rem 0 0;
+    padding: 8px 6px;
   }
   .asnm-hero__emblems li {
     width: 100%;
@@ -805,35 +847,27 @@ main {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Hold the dawn poster steady while WebGL2 boots; NEVER run a competing CSS dawn->day fade
+     that would flash daylight before WebGL takes over! Fallback fade runs only if WebGL fails. */
   .asnm-hero__dawn {
     opacity: 1;
-    animation: asnm-dawn-lift 2.8s var(--ease-io) 0.7s both;
   }
-  .asnm-hero__glow {
-    animation: asnm-glow-in 2.8s var(--ease-io) 0.7s both, asnm-glow-breathe 11s ease-in-out 3.5s infinite alternate;
+  .asnm-hero.is-fallback .asnm-hero__dawn {
+    animation: asnm-dawn-lift 4.5s var(--ease-io) 0.2s both;
   }
-  .asnm-hero.is-seen .asnm-hero__dawn {
-    animation: none;
+  .asnm-hero.is-seen:not(.is-live) .asnm-hero__dawn {
     opacity: 0;
   }
-  .asnm-hero.is-seen .asnm-hero__glow {
+  .asnm-hero[data-sunrise="hold"] .asnm-hero__dawn {
+    animation: none;
     opacity: 1;
-    animation: asnm-glow-breathe 11s ease-in-out infinite alternate;
-  }
-  .asnm-hero__mist { animation: asnm-mist 90s linear infinite; }
-  .asnm-hero__mist--b { animation-duration: 140s; }
-  .asnm-hero[data-sunrise="hold"] :is(.asnm-hero__dawn, .asnm-hero__glow) {
-    animation-play-state: paused;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .asnm-hero__live,
-  .asnm-hero__grass { display: none !important; }
+  .asnm-hero__world { display: none !important; }
 }
 @keyframes asnm-dawn-lift { to { opacity: 0; } }
-@keyframes asnm-glow-in { from { opacity: 0; scale: 0.7; } to { opacity: 1; scale: 1; } }
 @keyframes asnm-glow-breathe { from { opacity: 1; scale: 1; } to { opacity: 0.88; scale: 1.03; } }
-@keyframes asnm-mist { to { transform: translate3d(-50%, 0, 0); } }
 
 /* ==========================================================================
    BAND 2: Sport-Synced 4-World Painted Plate & Live Directory Preview

@@ -41,7 +41,8 @@ test("beta landing sport tiles stay uniform square boxes without clipping select
   assert.match(railBlock, /@container\s+asnmwin\s+\(min-width:\s*840px\)\s*\{[\s\S]*\.asnm-st__plate\s*\{[^}]*width:\s*100%;[^}]*height:\s*auto;[^}]*container-type:\s*size;/s);
 
   const betaHtml = read("src/beta-landing.js");
-  assert.match(betaHtml, /\/beta\/beta-landing\.css\?v=12/);
+  assert.match(betaHtml, /\/beta\/beta-landing\.css\?v=16/);
+  assert.match(betaHtml, /\/beta\/beta-landing\.js\?v=21/);
 
   assert.match(betaCss, /\.asnm-hero__emblems\s*\{[^}]*grid-template-columns:\s*repeat\(8,\s*34px\);/s);
   assert.match(betaCss, /\.asnm-fig\s*\{[^}]*scale:\s*calc\(var\(--fig-s,\s*1\)\s*\*\s*var\(--fig-hover,\s*1\)\);/s);
@@ -65,7 +66,7 @@ test("home page All sports tile and mobile card rails enforce uniform box sizing
   );
 });
 
-test("beta landing nav bar stays single-line and hides secondary links cleanly on narrow screens", () => {
+test("beta landing nav bar stays single-line and hero kicker says Always free", () => {
   const betaHtml = read("src/beta-landing.js");
   const betaCss = read("public/beta/beta-landing.css");
   const navBlock = betaCss.slice(
@@ -75,6 +76,8 @@ test("beta landing nav bar stays single-line and hides secondary links cleanly o
 
   assert.match(betaHtml, /class="beta-nav__hide-sm"\s+href="#preview"/);
   assert.match(betaHtml, /class="beta-nav__hide-md"\s+href="#inside"/);
+  assert.match(betaHtml, /Early access &middot; Always free/);
+  assert.doesNotMatch(betaHtml, /Free in beta/i);
   assert.match(navBlock, /\.beta-nav__brand\s*\{[^}]*white-space:\s*nowrap;/s);
   assert.match(navBlock, /\.beta-nav__links a\s*\{[^}]*white-space:\s*nowrap;/s);
   assert.match(

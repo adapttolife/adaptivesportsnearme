@@ -81,5 +81,8 @@
 /beta/beta-landing.js
   Cache-Control: public, max-age=300, stale-while-revalidate=3600
 
+/beta/hero-world.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
 /beta/art/*
   Cache-Control: public, max-age=2592000

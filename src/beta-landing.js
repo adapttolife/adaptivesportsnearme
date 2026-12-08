@@ -296,6 +296,8 @@ export function renderBetaLandingHtml(authScript) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f1ece2">
 <title>Adaptive Sports Near Me | Early Access Beta</title>
 <meta name="robots" content="noindex">
 <meta name="description" content="Find adaptive sports programs, grants, and events near you. Preview what is inside the Adaptive Sports Near Me beta or sign in with your approved email.">
@@ -318,7 +320,10 @@ export function renderBetaLandingHtml(authScript) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:ital,wght@0,400..900;1,500&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/beta/beta-landing.css?v=12">
+<link rel="stylesheet" href="/beta/beta-landing.css?v=16">
+<link rel="modulepreload" href="/beta/hero-world.js?v=11">
+<link rel="preload" as="image" href="/beta/art/hero-cast-v1.webp?v=4" type="image/webp">
+<link rel="preload" as="fetch" href="/beta/art/hero-cast-v1.json?v=4" crossorigin="anonymous">
 </head>
 <body>
 <header class="beta-nav">
@@ -341,26 +346,22 @@ export function renderBetaLandingHtml(authScript) {
     <div class="asnm-hero__scene" aria-hidden="true">
       <div class="asnm-hero__canvas">
         <picture class="asnm-hero__morning">
-          <source media="(max-width: 640px)" srcset="/beta/art/asnm-clean-morning-tall-660.webp" width="660" height="1183">
-          <source media="(max-width: 1300px)" srcset="/beta/art/asnm-clean-morning-1280.webp" width="1280" height="714">
-          <img src="/beta/art/asnm-clean-morning-1920.webp" width="1920" height="1072" fetchpriority="high" decoding="async" alt="">
+          <source media="(max-width: 640px)" srcset="/beta/art/hero-day-v1-tall-660.webp" width="660" height="1183">
+          <source media="(max-width: 1300px)" srcset="/beta/art/hero-day-v1-1280.webp" width="1280" height="714">
+          <img src="/beta/art/hero-day-v1-1920.webp" width="1920" height="1072" fetchpriority="high" decoding="async" alt="">
         </picture>
         <picture class="asnm-hero__dawn">
-          <source media="(max-width: 640px)" srcset="/beta/art/asnm-dawn-tall-660.webp" width="660" height="1183">
-          <source media="(max-width: 1300px)" srcset="/beta/art/asnm-dawn-1280.webp" width="1280" height="714">
-          <img src="/beta/art/asnm-dawn-1920.webp" width="1920" height="1072" decoding="async" alt="">
+          <source media="(max-width: 640px)" srcset="/beta/art/hero-dawn-v1-tall-660.webp" width="660" height="1183">
+          <source media="(max-width: 1300px)" srcset="/beta/art/hero-dawn-v1-1280.webp" width="1280" height="714">
+          <img src="/beta/art/hero-dawn-v1-1920.webp" width="1920" height="1072" decoding="async" alt="">
         </picture>
-        <canvas class="asnm-hero__live" aria-hidden="true"></canvas>
-        <canvas class="asnm-hero__grass" aria-hidden="true"></canvas>
+        <canvas class="asnm-hero__world" aria-hidden="true"></canvas>
       </div>
-      <i class="asnm-hero__glow"></i>
-      <i class="asnm-hero__mist"></i>
-      <i class="asnm-hero__mist asnm-hero__mist--b"></i>
     </div>
 
     <div class="wrap beta-hero-grid">
       <div class="beta-hero-copy">
-        <p class="asnm-hero__kicker">Early access &middot; Free in beta</p>
+        <p class="asnm-hero__kicker">Early access &middot; Always free</p>
         <h1 id="beta-title" class="asnm-hero__title">Find your place in adaptive sports.</h1>
         <p class="asnm-hero__pill">A free directory of 2,200+ adaptive sports programs, grants, and events across all 50 states.</p>
         <div class="asnm-hero__actions">
@@ -666,7 +667,7 @@ export function renderBetaLandingHtml(authScript) {
 
 ${authScript}
 <script type="application/json" data-demo-config>${configJson}</script>
-<script src="/beta/beta-landing.js?v=10" defer></script>
+<script src="/beta/beta-landing.js?v=21" defer></script>
 </body>
 </html>`;
 }
