@@ -263,6 +263,10 @@
   }
 }
 
+.v-home .st-grid > li {
+  min-width: 0;
+}
+
 .v-home .st {
   display: block;
   text-decoration: none;
@@ -272,10 +276,21 @@
 
 .v-home .st .plate {
   border-radius: 18px;
+  transition:
+    transform var(--ease),
+    box-shadow var(--ease);
 }
 
 .v-home .st:hover .fig {
   scale: 1.05;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .v-home .st:hover .plate,
+  .v-home .st:hover .st-allbox {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px -12px rgba(26, 26, 26, 0.28);
+  }
 }
 
 .v-home .st-name {
@@ -284,6 +299,7 @@
   font-weight: 800;
   font-size: 16px;
   line-height: 1.15;
+  overflow-wrap: break-word;
 }
 
 .v-home .st-n {
@@ -297,16 +313,30 @@
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 6px;
+  gap: 5px;
+  width: 100%;
   aspect-ratio: 1;
+  container-type: size;
+  overflow: hidden;
+  padding: 6px;
   border-radius: 18px;
   background: #1a1a1a;
   color: #f3f3f3;
+  transition:
+    transform var(--ease),
+    box-shadow var(--ease);
+}
+
+.v-home .st-allbox .ic {
+  width: clamp(24px, 34cqw, 34px);
+  height: clamp(24px, 34cqw, 34px);
 }
 
 .v-home .st-allbox b {
-  font-size: 16px;
+  font-size: clamp(13px, 16cqw, 16px);
   font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
 }
 
 /* ---------- 3. Doors ---------- */
@@ -397,6 +427,18 @@
 
 .v-home .door:hover .fig {
   scale: 1.05;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .v-home .door {
+    transition:
+      transform var(--ease),
+      box-shadow var(--ease);
+  }
+  .v-home .door:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 24px -14px rgba(26, 26, 26, 0.28);
+  }
 }
 
 /* ---------- 4. Rails ---------- */

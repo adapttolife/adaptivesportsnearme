@@ -58,6 +58,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+:focus-visible {
+  outline: 2.5px solid var(--pine);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 main {
   overflow-x: clip;
 }
@@ -85,10 +91,11 @@ main {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(244, 238, 226, 0.92);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(22, 19, 15, 0.08);
+  background: rgba(244, 238, 226, 0.94);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(22, 19, 15, 0.09);
+  box-shadow: 0 8px 24px -18px rgba(22, 19, 15, 0.2);
 }
 .beta-nav__inner {
   display: flex;
@@ -119,6 +126,9 @@ main {
 }
 .beta-nav__links a,
 .beta-nav__links button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   font: inherit;
   font-size: 0.95rem;
   font-weight: 700;
@@ -509,43 +519,56 @@ main {
 
 .asnm-hero__emblems {
   list-style: none;
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: inline-grid;
+  grid-template-columns: repeat(8, 34px);
   align-items: center;
-  gap: 0.6rem 0.85rem;
+  gap: 6px;
   margin: 1.25rem 0 0;
-  padding: 0.5rem 0.85rem;
-  border-radius: 10px;
-  background: rgba(244, 240, 230, 0.86);
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(249, 247, 242, 0.9);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(22, 19, 15, 0.1);
+  box-shadow: 0 8px 22px -14px rgba(22, 19, 15, 0.28);
   color: var(--ink);
 }
 .asnm-hero__emblems li {
   display: grid;
   place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(22, 19, 15, 0.055);
+  border: 1px solid rgba(22, 19, 15, 0.065);
 }
 .asnm-hero__emblems .asnm-fig {
-  width: 24px;
-  height: 24px;
-  opacity: 0.88;
+  width: 100%;
+  height: 100%;
+  opacity: 0.92;
 }
 
 /* Floating Beta Sign-In Card (above the fold on desktop, right below lake on mobile) */
 .beta-card {
   position: relative;
-  padding: clamp(1.3rem, 2.2vw, 1.75rem);
-  border-radius: 16px;
-  background-color: rgba(249, 247, 242, 0.95);
+  padding: clamp(1.4rem, 2.3vw, 1.85rem);
+  border-radius: 18px;
+  background-color: rgba(249, 247, 242, 0.96);
   background-image: var(--paint-tile);
   background-size: 540px;
   background-blend-mode: soft-light;
-  border: 1.5px solid rgba(22, 19, 15, 0.16);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(22, 19, 15, 0.14);
   box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
     0 2px 6px rgba(22, 19, 15, 0.08),
-    0 26px 56px -24px rgba(17, 75, 79, 0.36);
+    0 28px 60px -22px rgba(17, 75, 79, 0.42);
   color: var(--ink);
 }
 .beta-card__eyebrow {
-  margin: 0 0 0.35rem;
+  margin: 0 0 0.4rem;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -563,14 +586,14 @@ main {
   color: var(--ink);
 }
 .beta-card__lede {
-  margin: 0.45rem 0 1rem;
+  margin: 0.5rem 0 1.1rem;
   font-size: 0.98rem;
-  line-height: 1.4;
+  line-height: 1.42;
   color: var(--ink-2);
 }
 .beta-card label {
   display: block;
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   font-weight: 700;
   color: var(--ink);
 }
@@ -578,13 +601,17 @@ main {
   width: 100%;
   height: 50px;
   margin-top: 0.42rem;
-  padding: 0 0.9rem;
-  border: 1.5px solid rgba(22, 19, 15, 0.42);
+  padding: 0 0.95rem;
+  border: 1.5px solid rgba(22, 19, 15, 0.24);
   border-radius: 10px;
   background: #ffffff;
   color: var(--ink);
   font: inherit;
-  font-size: 1.06rem;
+  font-size: 1.04rem;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.beta-card input:hover {
+  border-color: rgba(22, 19, 15, 0.44);
 }
 .beta-card input:focus {
   outline: 3px solid var(--pine);
@@ -594,7 +621,7 @@ main {
 .beta-card button[type="submit"] {
   width: 100%;
   min-height: 50px;
-  margin-top: 0.8rem;
+  margin-top: 0.85rem;
   padding: 0.7rem 1.2rem;
   border: 0;
   border-radius: 10px;
@@ -604,10 +631,12 @@ main {
   font-size: 1.04rem;
   font-weight: 800;
   cursor: pointer;
-  transition: background-color 0.18s ease, transform 0.15s ease;
+  box-shadow: 0 10px 22px -14px rgba(22, 19, 15, 0.6);
+  transition: background-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
 }
 .beta-card button[type="submit"]:hover {
   background: var(--pine);
+  box-shadow: 0 12px 24px -12px rgba(17, 75, 79, 0.55);
 }
 .beta-card button[type="submit"]:active {
   transform: translateY(1px);
@@ -724,12 +753,18 @@ main {
     justify-content: space-between;
   }
   .asnm-hero__emblems {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    width: 100%;
+    gap: 5px;
     margin-top: 0.75rem;
-    padding: 0.45rem 0.7rem;
+    padding: 6px;
   }
-  .asnm-hero__emblems .asnm-fig {
-    width: 21px;
-    height: 21px;
+  .asnm-hero__emblems li {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    padding: 5px;
   }
 }
 
@@ -1344,28 +1379,32 @@ main {
 }
 .asnm-win__page.is-cut { opacity: 0; }
 
-/* Sport emblems using adaptivesportsnearme's own /emblems/sports/*.svg */
+/* Sport emblems using adaptivesportsnearme's own /emblems/sports/*.svg
+ * Each figure carries an optical scale (--fig-s) derived from its SVG bounding
+ * box and ink density so flat/wide and tall/compact athletes carry equal weight. */
 .asnm-fig {
   display: block;
   aspect-ratio: 1;
   background: currentColor;
   -webkit-mask: var(--src) center / contain no-repeat;
   mask: var(--src) center / contain no-repeat;
+  scale: calc(var(--fig-s, 1) * var(--fig-hover, 1));
+  transition: scale 0.18s var(--ease-out);
 }
-.asnm-fig[data-fig="pickleball"] { --src: url("/emblems/sports/pickleball.svg"); }
-.asnm-fig[data-fig="waterskiing"] { --src: url("/emblems/sports/waterskiing.svg"); }
-.asnm-fig[data-fig="basketball"] { --src: url("/emblems/sports/basketball.svg"); }
-.asnm-fig[data-fig="tennis"] { --src: url("/emblems/sports/tennis.svg"); }
-.asnm-fig[data-fig="swimming"] { --src: url("/emblems/sports/swimming.svg"); }
-.asnm-fig[data-fig="skiing"] { --src: url("/emblems/sports/skiing.svg"); }
-.asnm-fig[data-fig="equestrian"] { --src: url("/emblems/sports/equestrian.svg"); }
-.asnm-fig[data-fig="sledhockey"] { --src: url("/emblems/sports/sledhockey.svg"); }
-.asnm-fig[data-fig="cycling"] { --src: url("/emblems/sports/cycling.svg"); }
-.asnm-fig[data-fig="rowing"] { --src: url("/emblems/sports/rowing.svg"); }
-.asnm-fig[data-fig="sailing"] { --src: url("/emblems/sports/sailing.svg"); }
-.asnm-fig[data-fig="multi"] { --src: url("/emblems/sports/multi.svg"); }
-.asnm-fig[data-fig="grant"] { --src: url("/emblems/sports/grant.svg"); }
-.asnm-fig[data-fig="event"] { --src: url("/emblems/sports/event.svg"); }
+.asnm-fig[data-fig="pickleball"] { --src: url("/emblems/sports/pickleball.svg"); --fig-s: 0.86; }
+.asnm-fig[data-fig="waterskiing"] { --src: url("/emblems/sports/waterskiing.svg"); --fig-s: 1.06; }
+.asnm-fig[data-fig="basketball"] { --src: url("/emblems/sports/basketball.svg"); --fig-s: 0.84; }
+.asnm-fig[data-fig="tennis"] { --src: url("/emblems/sports/tennis.svg"); --fig-s: 0.85; }
+.asnm-fig[data-fig="swimming"] { --src: url("/emblems/sports/swimming.svg"); --fig-s: 1.09; }
+.asnm-fig[data-fig="skiing"] { --src: url("/emblems/sports/skiing.svg"); --fig-s: 0.98; }
+.asnm-fig[data-fig="equestrian"] { --src: url("/emblems/sports/equestrian.svg"); --fig-s: 0.88; }
+.asnm-fig[data-fig="sledhockey"] { --src: url("/emblems/sports/sledhockey.svg"); --fig-s: 1.03; }
+.asnm-fig[data-fig="cycling"] { --src: url("/emblems/sports/cycling.svg"); --fig-s: 1.09; }
+.asnm-fig[data-fig="rowing"] { --src: url("/emblems/sports/rowing.svg"); --fig-s: 0.96; }
+.asnm-fig[data-fig="sailing"] { --src: url("/emblems/sports/sailing.svg"); --fig-s: 0.83; }
+.asnm-fig[data-fig="multi"] { --src: url("/emblems/sports/multi.svg"); --fig-s: 0.95; }
+.asnm-fig[data-fig="grant"] { --src: url("/emblems/sports/grant.svg"); --fig-s: 0.92; }
+.asnm-fig[data-fig="event"] { --src: url("/emblems/sports/event.svg"); --fig-s: 0.82; }
 
 /* Signal Block inside window */
 .asnm-hb {
@@ -1389,6 +1428,7 @@ main {
   right: 0;
   bottom: 0;
   height: 100%;
+  scale: 1;
   -webkit-mask-position: right bottom;
   mask-position: right bottom;
   opacity: 0;
@@ -1497,15 +1537,17 @@ main {
   display: flex;
   gap: 10px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding: 6px 6px 4px;
+  margin: -6px -6px 0;
   scrollbar-width: none;
 }
 .asnm-st-rail::-webkit-scrollbar { display: none; }
 .asnm-st {
   position: relative;
   flex: 0 0 88px;
-  display: flex;
-  flex-direction: column;
+  width: 88px;
+  min-width: 0;
+  display: block;
   cursor: pointer;
   user-select: none;
 }
@@ -1518,7 +1560,10 @@ main {
   position: relative;
   display: grid;
   place-items: center;
+  width: 88px;
+  height: 88px;
   aspect-ratio: 1;
+  overflow: hidden;
   border-radius: 12px;
   padding: 14px;
   background: var(--t, #f6b700);
@@ -1532,29 +1577,74 @@ main {
 .asnm-st__allbox {
   background: #1a1a1a;
   color: #f3f3f3;
+  padding: 8px;
   font-size: 13px;
   font-weight: 800;
+  line-height: 1.15;
   text-align: center;
 }
 .asnm-st__plate .asnm-fig { width: 100%; height: 100%; }
+@media (hover: hover) {
+  .asnm-st:hover .asnm-st__plate {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px -10px rgba(22, 19, 15, 0.32);
+  }
+  .asnm-st:hover .asnm-fig {
+    --fig-hover: 1.06;
+  }
+}
 .asnm-st input:checked + .asnm-st__plate {
   box-shadow: 0 0 0 3px #ffffff, 0 0 0 5.5px #1a1a1a;
 }
+.asnm-st input:focus-visible + .asnm-st__plate {
+  box-shadow: 0 0 0 3px #ffffff, 0 0 0 5.5px var(--pine);
+}
 .asnm-st__name {
+  display: block;
   margin-top: 7px;
   font-family: var(--w-display);
   font-size: 17px;
   font-weight: 900;
   line-height: 1.02;
   text-transform: uppercase;
+  overflow-wrap: break-word;
 }
 .asnm-st__n {
+  display: block;
   margin-top: 2px;
   font-size: 12.5px;
   color: var(--w-muted);
 }
+@container asnmwin (min-width: 840px) {
+  .asnm-st-rail {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    overflow: visible;
+    padding: 6px 0 4px;
+    margin: -6px 0 0;
+  }
+  .asnm-st {
+    flex: none;
+    width: auto;
+  }
+  .asnm-st__plate {
+    width: 100%;
+    height: auto;
+    container-type: size;
+  }
+}
 
 /* Sport emblem micro-animations */
+@media (prefers-reduced-motion: reduce) {
+  .asnm-st:hover .asnm-st__plate,
+  .asnm-tour__btn:hover {
+    transform: none;
+  }
+  .asnm-fig,
+  .asnm-st__plate {
+    transition: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .asnm-st input:checked + .asnm-st__plate .asnm-fig,
   .asnm-hb__art .asnm-fig.is-on {
@@ -1629,6 +1719,11 @@ main {
   border: 1px solid var(--w-line);
   border-radius: 12px;
   overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.asnm-row:hover {
+  border-color: rgba(22, 19, 15, 0.26);
+  box-shadow: 0 6px 16px -12px rgba(22, 19, 15, 0.26);
 }
 .asnm-row__h { margin: 0; }
 .asnm-row__btn {
@@ -1787,15 +1882,22 @@ main {
   text-align: center;
 }
 .asnm-tour__btn {
-  padding: 0.45rem 0.95rem;
+  padding: 0.48rem 1.05rem;
   border: 1px solid rgba(22, 19, 15, 0.22);
   border-radius: 999px;
-  background: rgba(249, 247, 242, 0.88);
+  background: rgba(249, 247, 242, 0.92);
   color: var(--ink);
   font: inherit;
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
+  box-shadow: 0 4px 12px -8px rgba(22, 19, 15, 0.3);
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+.asnm-tour__btn:hover {
+  background: #ffffff;
+  border-color: rgba(22, 19, 15, 0.42);
+  transform: translateY(-1px);
 }
 
 .asnm-cols {
@@ -1803,6 +1905,10 @@ main {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(1.2rem, 3vw, 2.4rem);
   margin-top: clamp(2.2rem, 4vw, 3.2rem);
+}
+.asnm-col {
+  padding-top: 1rem;
+  border-top: 2px solid rgba(22, 19, 15, 0.14);
 }
 .asnm-col h3 {
   margin: 0;
@@ -1829,10 +1935,13 @@ main {
   gap: clamp(0.9rem, 2vw, 1.35rem);
 }
 .asnm-card {
-  padding: clamp(1.25rem, 2.2vw, 1.6rem);
-  border-radius: 10px;
-  background: rgba(249, 247, 242, 0.84);
-  border: 1px solid var(--hair);
+  padding: clamp(1.3rem, 2.2vw, 1.65rem);
+  border-radius: 14px;
+  background: rgba(249, 247, 242, 0.9);
+  border: 1px solid rgba(22, 19, 15, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 14px 30px -22px rgba(72, 46, 12, 0.32);
 }
 .asnm-card__k {
   margin: 0;
@@ -1881,12 +1990,13 @@ main {
 .beta-pillar__icon {
   display: inline-grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  padding: 9px;
-  border-radius: 11px;
+  width: 50px;
+  height: 50px;
+  padding: 10px;
+  border-radius: 12px;
   background: var(--tone, var(--teal));
   color: var(--ink);
+  box-shadow: inset 0 0 0 1px rgba(22, 19, 15, 0.08);
 }
 .beta-pillar__icon .asnm-fig { width: 100%; height: 100%; }
 .beta-pillar h3 {
