@@ -117,6 +117,7 @@ import {
   organizationsForClaimEmail,
   organizationForClaimEmail,
   readOrganizationSession,
+  revokeOrganizationSession,
   updateClaimedOrganization,
   validEmail,
   managedOrganizationPrograms,
@@ -204,6 +205,11 @@ import {
 const API_CACHE = "public, max-age=300, stale-while-revalidate=600";
 const FEED_CACHE = "public, max-age=300";
 const PROFILE_LOGIN_NONCE = "asnm_profile_login_nonce";
+const PROFILE_SUBMISSION_PATHS = new Set([
+  "/add/event",
+  "/add/organization",
+  "/add/program",
+]);
 const ORG_LOGIN_NONCE = "asnm_org_login_nonce";
 const ADMIN_LOGIN_NONCE = "asnm_admin_login_nonce";
 
@@ -470,13 +476,7 @@ const application = {
     if (url.pathname === "/api/org-auth/signout") {
       if (request.method !== "POST")
         return json({ ok: false, error: "Method not allowed" }, 405);
-      return new Response(JSON.stringify({ ok: true }), {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          "Set-Cookie": clearOrgCookie(),
-        },
-      });
+      return handleOrganizationSignout(request, env);
     }
     if (url.pathname === "/api/admin-auth/request-link") {
       if (request.method !== "POST")
@@ -1000,6 +1000,37 @@ async function handleSubmitProgram(request, env, ctx, opts = {}) {
     !isEvent && LISTING_ID_RE.test(str(data.lid))
       ? str(data.lid).toLowerCase()
       : "";
+  let verifiedProfile = null;
+  if (!listingId) {
+    if (!env.DB || !env.PROFILE_SIGNING_KEY)
+      return json(
+        { ok: false, error: "Sign-in is temporarily unavailable." },
+        503,
+      );
+    try {
+      const session = await readProfileSession(
+        request,
+        env.DB,
+        env.PROFILE_SIGNING_KEY,
+      );
+      verifiedProfile = session
+        ? await getProfileById(env.DB, session.profileId)
+        : null;
+    } catch {
+      return json(
+        { ok: false, error: "Sign-in is temporarily unavailable." },
+        503,
+      );
+    }
+    if (!verifiedProfile?.email)
+      return json(
+        {
+          ok: false,
+          error: "Sign in or create a free account before submitting a new item.",
+        },
+        401,
+      );
+  }
   const relation = LISTING_RELATIONS.has(str(data.rel)) ? str(data.rel) : "";
   // A fix or a claim names the listing by its id; the receipt and the notice use
   // the listing's own name from the directory, never text the browser sent.
@@ -1028,7 +1059,11 @@ async function handleSubmitProgram(request, env, ctx, opts = {}) {
   const sport = str(data.sport);
   const city = str(data.city);
   const stateRegion = str(data.state);
-  const email = str(data.em).replace(/^mailto:/i, "");
+  const email = verifiedProfile
+    ? str(verifiedProfile.email)
+    : str(data.em).replace(/^mailto:/i, "");
+  const contactName = str(data.contact_name).trim().slice(0, 120);
+  const contactPhone = str(data.contact_phone).trim().slice(0, 60);
   const notes = str(data.notes);
   const eventDate = str(data.ed);
   const eventEnd = /^\d{4}-\d{2}-\d{2}$/.test(str(data.ee)) ? str(data.ee) : "";
@@ -1087,11 +1122,16 @@ async function handleSubmitProgram(request, env, ctx, opts = {}) {
     );
   if (isEvent && !/^\d{4}-\d{2}-\d{2}$/.test(eventDate))
     return json({ ok: false, error: "Please add the date of the event." }, 422);
-  // Email: a fix to a listing or a suggested event may come without one (Alec,
-  // 2026-10-14: "No email required"); a person reviews every one either way.
-  // A program owner confirming its listing (rel=run) and a new program need one,
-  // because we write back to confirm, and that reply is what earns Verified.
-  const emailOptional = isEvent || (listingId && relation !== "run");
+  if (!listingId) {
+    const phoneDigits = contactPhone.replace(/\D/g, "");
+    if (!contactName)
+      return json({ ok: false, error: "Please add your name." }, 422);
+    if (phoneDigits.length < 7 || phoneDigits.length > 15)
+      return json({ ok: false, error: "Please add a valid phone number." }, 422);
+  }
+  // New items use the verified profile email. Listing updates may still be sent
+  // without an email unless the organization is confirming its own listing.
+  const emailOptional = !!listingId && relation !== "run";
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
   if (email ? !emailValid : !emailOptional) {
     return json(
@@ -1167,6 +1207,10 @@ async function handleSubmitProgram(request, env, ctx, opts = {}) {
           website: siteUrl,
           notes,
         };
+  if (!listingId) {
+    answers.contact_name = contactName;
+    answers.contact_phone = contactPhone;
+  }
   const intakeId = await programSubmissionId(str(data.sid), email, answers);
   const location = [city, stateRegion].filter(Boolean).join(", ");
   // The summary is the notice's subject line: one line, bounded.
@@ -1203,7 +1247,7 @@ async function handleSubmitProgram(request, env, ctx, opts = {}) {
     // shape the newsletter path writes. INSERT OR IGNORE makes a retry a no-op.
     await env.INTAKE.batch([
       env.INTAKE.prepare(
-        `INSERT OR IGNORE INTO intake (id,received_at,site,kind,name,email,summary,payload,source,is_canary) VALUES (?,?,'adaptivesportsnearme.com',?,?,?,?,?,?,0)`,
+        `INSERT OR IGNORE INTO intake (id,received_at,site,kind,name,email,phone,summary,payload,source,is_canary) VALUES (?,?,'adaptivesportsnearme.com',?,?,?,?,?,?,?,0)`,
       ).bind(
         intakeId,
         now,
@@ -1212,8 +1256,9 @@ async function handleSubmitProgram(request, env, ctx, opts = {}) {
           : isOrganization
             ? ORGANIZATION_INTAKE_KIND
             : PROGRAM_INTAKE_KIND,
-        null,
+        contactName || null,
         email || null,
+        contactPhone || null,
         summary,
         JSON.stringify(answers),
         source,
@@ -1527,6 +1572,7 @@ async function handleProfileLoginRequest(request, env, url) {
     );
   const data = await readBody(request);
   const email = validEmail(data?.email);
+  const next = profileSubmissionPath(data?.next);
   if (!email)
     return json(
       { ok: false, error: "Enter a valid email address." },
@@ -1540,6 +1586,7 @@ async function handleProfileLoginRequest(request, env, url) {
     const token = await issueProfileLoginToken(env.DB, email, nonce);
     const link = new URL("/api/profile-auth/verify", url.origin);
     link.searchParams.set("token", token);
+    if (next) link.searchParams.set("next", next);
     await sendProfileLoginLink(env, email, link.toString());
     const response = json({ ok: true }, 200, PROFILE_CACHE);
     response.headers.set(
@@ -1563,7 +1610,16 @@ async function handleProfileLoginRequest(request, env, url) {
 }
 
 function profileLoginConfirmation(url) {
-  return loginConfirmation("Confirm sign in", "/api/profile-auth/verify", url);
+  const next = profileSubmissionPath(url.searchParams.get("next"));
+  const action = next
+    ? `/api/profile-auth/verify?next=${encodeURIComponent(next)}`
+    : "/api/profile-auth/verify";
+  return loginConfirmation("Confirm sign in", action, url);
+}
+
+function profileSubmissionPath(value) {
+  const path = String(value || "");
+  return PROFILE_SUBMISSION_PATHS.has(path) ? path : "";
 }
 
 async function handleProfileLoginVerify(request, url, env) {
@@ -1599,7 +1655,8 @@ async function handleProfileLoginVerify(request, url, env) {
       status: 303,
       headers: {
         "Cache-Control": "no-store",
-        Location: "/account",
+        Location:
+          profileSubmissionPath(url.searchParams.get("next")) || "/account",
         "Set-Cookie": serializeProfileCookie(session.id, session.signature),
       },
     });
@@ -1729,22 +1786,8 @@ async function handleProfileSaved(request, env) {
 }
 
 async function handleProfileSignout(request, env) {
-  if (env.DB && env.PROFILE_SIGNING_KEY) {
-    const session = await readProfileSession(
-      request,
-      env.DB,
-      env.PROFILE_SIGNING_KEY,
-    );
-    if (session) await revokeProfileSession(env.DB, session.id);
-  }
-  return new Response(JSON.stringify({ ok: true }), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-      "Set-Cookie": clearProfileCookie(),
-    },
-  });
+  await revokeLinkedAccountSessions(request, env);
+  return accountSignoutResponse();
 }
 
 async function handleProfileSignoutEverywhere(request, env) {
@@ -1757,13 +1800,37 @@ async function handleProfileSignoutEverywhere(request, env) {
   );
   if (!session) return json({ ok: false, error: "Sign in first." }, 401, PROFILE_CACHE);
   await revokeProfileSessions(env.DB, session.profileId);
-  return new Response(JSON.stringify({ ok: true }), {
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-store",
-      "Set-Cookie": clearProfileCookie(),
-    },
+  await revokeOrganizationSessionForRequest(request, env);
+  return accountSignoutResponse();
+}
+
+async function revokeOrganizationSessionForRequest(request, env) {
+  const secret = organizationAuthSecret(env);
+  if (!env.DB || !secret) return;
+  const session = await readOrganizationSession(request, env.DB, secret);
+  if (session) await revokeOrganizationSession(env.DB, session.id);
+}
+
+async function revokeLinkedAccountSessions(request, env) {
+  if (env.DB && env.PROFILE_SIGNING_KEY) {
+    const session = await readProfileSession(
+      request,
+      env.DB,
+      env.PROFILE_SIGNING_KEY,
+    );
+    if (session) await revokeProfileSession(env.DB, session.id);
+  }
+  await revokeOrganizationSessionForRequest(request, env);
+}
+
+function accountSignoutResponse() {
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
   });
+  headers.append("Set-Cookie", clearProfileCookie());
+  headers.append("Set-Cookie", clearOrgCookie());
+  return new Response(JSON.stringify({ ok: true }), { headers });
 }
 
 const ORGANIZATION_AUTH_CACHE = "private, no-store";
@@ -1841,7 +1908,7 @@ function organizationLoginConfirmation(url) {
 }
 
 async function handleOrganizationLoginVerify(request, url, env) {
-  if (!organizationAuthReady(env))
+  if (!organizationAuthReady(env) || !env.PROFILE_SIGNING_KEY)
     return json(
       { ok: false, error: "Organization sign-in is temporarily unavailable." },
       503,
@@ -1868,13 +1935,27 @@ async function handleOrganizationLoginVerify(request, url, env) {
       email,
       organizationAuthSecret(env),
     );
+    const profileId = await findOrCreateProfile(env.DB, email);
+    const profileSession = await createProfileSession(
+      env.DB,
+      profileId,
+      env.PROFILE_SIGNING_KEY,
+    );
+    const headers = new Headers({
+      "Cache-Control": "no-store",
+      Location: "/manage",
+    });
+    headers.append(
+      "Set-Cookie",
+      serializeOrgCookie(session.id, session.signature),
+    );
+    headers.append(
+      "Set-Cookie",
+      serializeProfileCookie(profileSession.id, profileSession.signature),
+    );
     return new Response(null, {
       status: 303,
-      headers: {
-        "Cache-Control": "no-store",
-        Location: "/manage",
-        "Set-Cookie": serializeOrgCookie(session.id, session.signature),
-      },
+      headers,
     });
   } catch (err) {
     console.error("organization login verification failed", {
@@ -1890,7 +1971,37 @@ async function handleOrganizationLoginVerify(request, url, env) {
 
 async function authorizedOrganizationSession(request, env) {
   if (!organizationAuthReady(env)) return null;
-  return readOrganizationSession(request, env.DB, organizationAuthSecret(env));
+  const organizationSession = await readOrganizationSession(
+    request,
+    env.DB,
+    organizationAuthSecret(env),
+  );
+  if (organizationSession)
+    return { ...organizationSession, source: "organization" };
+
+  if (!env.PROFILE_SIGNING_KEY) return null;
+  const profileSession = await readProfileSession(
+    request,
+    env.DB,
+    env.PROFILE_SIGNING_KEY,
+  );
+  if (!profileSession) return null;
+
+  const profile = await getProfileById(env.DB, profileSession.profileId);
+  const email = validEmail(profile?.email);
+  return email
+    ? {
+        id: profileSession.id,
+        profileId: profileSession.profileId,
+        email,
+        source: "profile",
+      }
+    : null;
+}
+
+async function handleOrganizationSignout(request, env) {
+  await revokeLinkedAccountSessions(request, env);
+  return accountSignoutResponse();
 }
 
 async function authorizedOrganizationDashboardSession(request, env) {
@@ -1960,6 +2071,7 @@ async function handleOrganizationSession(request, env) {
     return json(
       {
         ok: true,
+        authSource: session.source || "organization",
         organizations: await organizationsForClaimEmail(env.DB, session.email),
       },
       200,

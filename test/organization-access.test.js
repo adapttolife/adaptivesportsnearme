@@ -22,6 +22,12 @@ import {
   updateManagedEvent,
   deleteManagedEvent,
 } from "../src/organization-access.js";
+import worker from "../src/index.js";
+import {
+  createProfile,
+  createProfileSession,
+  serializeProfileCookie,
+} from "../src/profile.js";
 
 function database() {
   const sqlite = new DatabaseSync(":memory:");
@@ -225,6 +231,228 @@ test("an organization session can edit only its claimed organization", async () 
       await organizationForClaimEmail(db, id, "other@example.test"),
       null,
     );
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("a signed-in profile can manage organizations claimed by its verified email", async () => {
+  const { sqlite, db } = database();
+  try {
+    const email = "contact@example.test";
+    const ownedId = "9fd14fc2-5d5d-472d-a0ca-a0a1de7651f6";
+    const otherId = "1d2c3b4a-5d5d-472d-a0ca-a0a1de7651f7";
+    sqlite
+      .prepare(
+        "INSERT INTO organizations (id,name,claim_email,created_at,updated_at) VALUES (?,?,?,?,?)",
+      )
+      .run(ownedId, "Owned Organization", email, "2026", "2026");
+    sqlite
+      .prepare(
+        "INSERT INTO organizations (id,name,claim_email,created_at,updated_at) VALUES (?,?,?,?,?)",
+      )
+      .run(otherId, "Other Organization", "other@example.test", "2026", "2026");
+
+    const profileId = await createProfile(db, {
+      email,
+      name: "Account Owner",
+      state: "NY",
+      sports: [],
+      newsletter: false,
+    });
+    const profileSecret = "profile-session-test";
+    const profileSession = await createProfileSession(
+      db,
+      profileId,
+      profileSecret,
+    );
+    const cookie = serializeProfileCookie(
+      profileSession.id,
+      profileSession.signature,
+    ).split(";")[0];
+    const env = {
+      DB: db,
+      ENV_NAME: "staging",
+      PROFILE_SIGNING_KEY: profileSecret,
+    };
+    const request = (path, init = {}) =>
+      new Request(`https://example.test${path}`, {
+        ...init,
+        headers: { Cookie: cookie, ...(init.headers || {}) },
+      });
+
+    const sessionResponse = await worker.fetch(
+      request("/api/org-auth/session"),
+      env,
+      { waitUntil() {} },
+    );
+    const sessionBody = await sessionResponse.json();
+    assert.equal(sessionResponse.status, 200);
+    assert.equal(sessionBody.authSource, "profile");
+    assert.deepEqual(
+      sessionBody.organizations.map((organization) => organization.id),
+      [ownedId],
+    );
+
+    const updateResponse = await worker.fetch(
+      request(`/api/organizations/${ownedId}/manage`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Updated Organization" }),
+      }),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(updateResponse.status, 200);
+
+    const unauthorizedResponse = await worker.fetch(
+      request(`/api/organizations/${otherId}/manage`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Not allowed" }),
+      }),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(unauthorizedResponse.status, 404);
+
+    const signoutResponse = await worker.fetch(
+      request("/api/org-auth/signout", { method: "POST" }),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(signoutResponse.status, 200);
+    const afterSignout = await worker.fetch(
+      request("/api/org-auth/session"),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(afterSignout.status, 401);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("organization magic-link sign-in also establishes the saved-items profile session", async () => {
+  const { sqlite, db } = database();
+  try {
+    const email = "contact@example.test";
+    const orgId = "9fd14fc2-5d5d-472d-a0ca-a0a1de7651f6";
+    sqlite
+      .prepare(
+        "INSERT INTO organizations (id,name,claim_email,created_at,updated_at) VALUES (?,?,?,?,?)",
+      )
+      .run(orgId, "Owned Organization", email, "2026", "2026");
+
+    const nonce = "organization-login-nonce";
+    const token = await issueLoginToken(db, email, nonce);
+    const response = await worker.fetch(
+      new Request("https://example.test/api/org-auth/verify", {
+        method: "POST",
+        headers: {
+          Cookie: `asnm_org_login_nonce=${nonce}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token }),
+      }),
+      {
+        DB: db,
+        ENV_NAME: "staging",
+        ORG_AUTH_SIGNING_KEY: "organization-session-test",
+        PROFILE_SIGNING_KEY: "profile-session-test",
+      },
+      { waitUntil() {} },
+    );
+
+    assert.equal(response.status, 303);
+    const cookies = response.headers.getSetCookie();
+    assert.equal(cookies.length, 2);
+    const cookie = cookies
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const profileResponse = await worker.fetch(
+      new Request("https://example.test/api/profile-auth/session", {
+        headers: { Cookie: cookie },
+      }),
+      { DB: db, PROFILE_SIGNING_KEY: "profile-session-test" },
+      { waitUntil() {} },
+    );
+    const profileBody = await profileResponse.json();
+    assert.equal(profileResponse.status, 200);
+    assert.equal(profileBody.ok, true);
+    assert.equal(profileBody.profile.email, email);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("signing out from Saved Items also revokes the organization dashboard session", async () => {
+  const { sqlite, db } = database();
+  try {
+    const email = "contact@example.test";
+    const orgId = "9fd14fc2-5d5d-472d-a0ca-a0a1de7651f6";
+    sqlite
+      .prepare(
+        "INSERT INTO organizations (id,name,claim_email,created_at,updated_at) VALUES (?,?,?,?,?)",
+      )
+      .run(orgId, "Owned Organization", email, "2026", "2026");
+    const profileId = await createProfile(db, {
+      email,
+      name: "Account Owner",
+      state: "NY",
+      sports: [],
+      newsletter: false,
+    });
+    const profileSecret = "profile-session-test";
+    const organizationSecret = "organization-session-test";
+    const profileSession = await createProfileSession(
+      db,
+      profileId,
+      profileSecret,
+    );
+    const organizationSession = await createOrganizationSession(
+      db,
+      email,
+      organizationSecret,
+    );
+    const cookie = [
+      serializeProfileCookie(profileSession.id, profileSession.signature),
+      serializeOrgCookie(organizationSession.id, organizationSession.signature),
+    ]
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const env = {
+      DB: db,
+      ENV_NAME: "staging",
+      ORG_AUTH_SIGNING_KEY: organizationSecret,
+      PROFILE_SIGNING_KEY: profileSecret,
+    };
+    const request = (path, init = {}) =>
+      new Request(`https://example.test${path}`, {
+        ...init,
+        headers: { Cookie: cookie, ...(init.headers || {}) },
+      });
+
+    const signout = await worker.fetch(
+      request("/api/profile/signout", { method: "POST" }),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(signout.status, 200);
+    assert.equal(signout.headers.getSetCookie().length, 2);
+
+    const profileSessionResponse = await worker.fetch(
+      request("/api/profile-auth/session"),
+      env,
+      { waitUntil() {} },
+    );
+    const organizationSessionResponse = await worker.fetch(
+      request("/api/org-auth/session"),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(profileSessionResponse.status, 401);
+    assert.equal(organizationSessionResponse.status, 401);
   } finally {
     sqlite.close();
   }

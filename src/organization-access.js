@@ -136,6 +136,15 @@ export async function readOrganizationSession(request, db, secret) {
     : null;
 }
 
+export async function revokeOrganizationSession(db, id) {
+  await db
+    .prepare(
+      `UPDATE organization_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
+    )
+    .bind(now(), id)
+    .run();
+}
+
 export async function issueLoginToken(db, email, nonce) {
   const token = newLoginToken();
   const id = crypto.randomUUID();

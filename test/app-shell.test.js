@@ -404,7 +404,7 @@ function between(src, from, to) {
   return src.slice(a, b);
 }
 const fieldNames = (src) =>
-  new Set([...src.matchAll(/\bname(?::\s*|=)"([a-z]+)"/g)].map((m) => m[1]));
+  new Set([...src.matchAll(/\bname(?::\s*|=)"([a-z_]+)"/g)].map((m) => m[1]));
 
 test("the forms post the API's field names to the API's endpoints", () => {
   const forms = read("public/app/views/forms.js");
@@ -415,9 +415,15 @@ test("the forms post the API's field names to the API's endpoints", () => {
   assert.match(addProgram, /data-send="\/api\/submit-program"/);
   assert.match(addEvent, /data-send="\/api\/submit-event"/);
   assert.match(update, /data-send="\/api\/submit-program"/);
+  assert.match(addProgram, /data-account-required/);
+  assert.match(addEvent, /data-account-required/);
+  assert.match(addProgram, /name: "contact_name"[^}]*required: true/);
+  assert.match(addProgram, /name: "contact_phone"[^}]*required: true/);
+  assert.match(addEvent, /name: "contact_name"[^}]*required: true/);
+  assert.match(addEvent, /name: "contact_phone"[^}]*required: true/);
   for (const [form, names] of [
-    [addProgram, ["pn", "org", "url", "em", "notes"]],
-    [addEvent, ["en", "ed", "ee", "et", "url", "org", "em", "notes"]],
+    [addProgram, ["pn", "org", "url", "contact_name", "contact_phone", "notes"]],
+    [addEvent, ["en", "ed", "ee", "et", "url", "org", "contact_name", "contact_phone", "notes"]],
     [update, ["lid", "notes", "rel", "em"]],
   ]) {
     const posted = fieldNames(form);
@@ -433,6 +439,15 @@ test("the forms post the API's field names to the API's endpoints", () => {
     );
   }
   assert.ok(server.includes("data.company"), "the honeypot is still checked");
+});
+
+test("account sign-out forces the current account route to render its signed-out view", () => {
+  const account = read("public/app/views/account.js");
+  assert.match(account, /A\.nav\("\/account", \{ replace: true, force: true \}\)/);
+  assert.match(account, /We couldn't sign you out\. Please try again\./);
+  const nav = between(APP, "export function nav(", "\n}\n");
+  assert.match(nav, /force = false/);
+  assert.match(nav, /render\(\{ force \}\)/);
 });
 
 test("the letter form posts an email (field em) to /api/subscribe", () => {

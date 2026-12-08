@@ -1477,7 +1477,7 @@ export function grantInfo(g) {
 export function fig(key, { color, cls = "", big = false } = {}) {
   const k = key && OPTICAL[key] ? key : "multi";
   const o = OPTICAL[k];
-  const dk = 0.75;
+  const dk = 0.75 * Math.min(1.06, Math.max(0.92, Math.pow(0.31 / o[3], 0.25)));
   return `<i class="fig${cls ? " " + cls : ""}" aria-hidden="true" style="--src:url(/emblems/sports/${k}.svg);--w:${o[0]};--h:${o[1]};--g:${o[2]};--diag:${Math.hypot(o[0], o[1]).toFixed(3)};--dk:${dk.toFixed(3)}${color ? ";color:" + color : ""}"></i>`;
 }
 
@@ -2436,8 +2436,7 @@ function setBackgroundInert(on) {
 }
 /** Traps Tab inside el, makes the page behind inert, returns release() (restores focus to the opener). */
 const TRAPS = []; // open focus traps, newest last: only the newest one handles Tab
-export function trapFocus(el) {
-  const opener = document.activeElement;
+export function trapFocus(el, opener = document.activeElement) {
   setBackgroundInert(true);
   TRAPS.push(el);
   const items = () =>
@@ -2464,7 +2463,8 @@ export function trapFocus(el) {
   };
   document.addEventListener("keydown", onKey, true);
   // Focus the dialog's heading (so a tap open paints no ring), unless a field asks for it.
-  if (!el.contains(document.activeElement)) {
+  const focusInitial = () => {
+    if (TRAPS[TRAPS.length - 1] !== el || el.contains(document.activeElement)) return;
     let t = $("[data-autofocus]", el);
     if (!t) {
       t = $("h2", el);
@@ -2472,7 +2472,9 @@ export function trapFocus(el) {
     }
     t = t || items()[0];
     if (t) t.focus({ preventScroll: true });
-  }
+  };
+  focusInitial();
+  requestAnimationFrame(focusInitial);
   let done = false;
   return function release({ restore = true } = {}) {
     if (done) return;
@@ -2529,13 +2531,14 @@ export function showOverlay({
   label,
   onClose,
   scrim = true,
+  opener = document.activeElement,
 } = {}) {
   closeOverlay({ restore: false, mode: "swap" });
   const host = $("#overlay");
   host.innerHTML = `${scrim ? '<div class="ov-scrim" data-close></div>' : ""}<div class="ov ${esc(cls)}" role="dialog" aria-modal="true"${labelledby ? ` aria-labelledby="${esc(labelledby)}"` : ""}${label ? ` aria-label="${esc(label)}"` : ""}>${html}</div>`;
   const el = $(".ov", host);
   document.body.classList.add("ov-open");
-  const release = trapFocus(el);
+  const release = trapFocus(el, opener);
   OV = { name, el, release, onClose };
   T.crumb("sheet", name);
   return el;
@@ -2788,12 +2791,41 @@ function installDrawerSwipes() {
 }
 
 /** Search sheet. preset: { place, sport } */
-export async function openSearch(preset = {}) {
-  await loadData();
-  const st = {
-    sport: preset.sport && NAMES[preset.sport] ? preset.sport : "",
-    all: false,
+export async function openSearch(preset = {}, opener = document.activeElement) {
+  const st = { sport: "", all: false };
+  let grid = () => "";
+  const el = showOverlay({
+    name: "search",
+    cls: "ov--sheet ov--search",
+    labelledby: "ss-h",
+    opener,
+    html: `<form class="ss" data-sheet novalidate><div class="ss-top"><button type="button" class="iconbtn" data-close aria-label="Close">${icon("x", 24)}</button><h2 id="ss-h">Search</h2></div>
+<div class="ss-body"><h3 class="ss-q">Where?</h3><label class="ss-label" for="ss-where">City, state or ZIP</label><input id="ss-where" class="input" name="place" value="${esc(preset.place || "")}" autocomplete="off" enterkeyhint="search" data-suggest="ss-list" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ss-list" aria-describedby="ss-err" data-autofocus><p class="ferr" id="ss-err" hidden></p><div class="dym" hidden></div><div class="suggest" id="ss-list" role="listbox" aria-label="Places" hidden></div>
+<h3 class="ss-q">Organization name <span class="ss-opt">(optional)</span></h3><label class="ss-label" for="ss-organization">Search organizations</label><input id="ss-organization" class="input" name="organization" autocomplete="off" enterkeyhint="search" placeholder="Organization name">
+<button type="button" class="btn btn--text ss-loc" data-locate>${icon("locate", 20)}<span>Use my location</span></button><p class="wf-status" role="status"></p>
+<h3 class="ss-q">Which sport? <span class="ss-opt">(optional)</span></h3><div class="ss-grid" role="group" aria-label="Sport" aria-busy="true"></div><p class="ss-loading" role="status">Loading sports…</p>
+<button type="button" class="btn btn--line ss-more" data-showall aria-expanded="false" hidden>Show all sports</button></div>
+<div class="ss-foot"><button type="button" class="btn btn--text" data-clear>Clear</button><button type="submit" class="btn btn--ink">Show programs</button></div></form>`,
+  });
+  const form = $("form", el);
+  form._sheet = st;
+  form._regrid = () => {
+    const g = $(".ss-grid", el);
+    g.innerHTML = grid();
+    g.classList.toggle("is-all", st.all);
   };
+  try {
+    await loadData();
+  } catch (_) {
+    if (OV?.el !== el) return el;
+    const status = $(".ss-loading", el);
+    status.textContent = "Sports could not load. You can still search by location.";
+    $(".ss-grid", el).setAttribute("aria-busy", "false");
+    return el;
+  }
+  if (OV?.el !== el) return el;
+
+  st.sport = preset.sport && NAMES[preset.sport] ? preset.sport : "";
   // 11 sports and "Any sport" make 12 tiles: a full grid at 3, 4 or 6 columns, no tile alone.
   const top = topGroups(11).map((g) => g.key);
   const allGroups = pictureGroups();
@@ -2801,7 +2833,7 @@ export async function openSearch(preset = {}) {
   const tile = (k, label, avHtml) =>
     `<button type="button" class="ss-tile" data-pick="${esc(k)}" aria-pressed="${st.sport === k}">${avHtml}<span>${esc(nbh(label))}</span></button>`;
   const anyAv = `<span class="av av--72 av--all" aria-hidden="true">${icon("circle-dot", 30)}</span>`;
-  const grid = () => {
+  grid = () => {
     const keys = st.all ? allGroups.map((g) => g.key) : top;
     const sibs = st.all ? allGroups.flatMap((g) => g.also) : [];
     return (
@@ -2812,26 +2844,11 @@ export async function openSearch(preset = {}) {
         : "")
     );
   };
-  const el = showOverlay({
-    name: "search",
-    cls: "ov--sheet ov--search",
-    labelledby: "ss-h",
-    html: `<form class="ss" data-sheet novalidate><div class="ss-top"><button type="button" class="iconbtn" data-close aria-label="Close">${icon("x", 24)}</button><h2 id="ss-h">Search</h2></div>
-<div class="ss-body"><h3 class="ss-q">Where?</h3><label class="ss-label" for="ss-where">City, state or ZIP</label><input id="ss-where" class="input" name="place" value="${esc(preset.place || "")}" autocomplete="off" enterkeyhint="search" data-suggest="ss-list" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ss-list" aria-describedby="ss-err" data-autofocus><p class="ferr" id="ss-err" hidden></p><div class="dym" hidden></div><div class="suggest" id="ss-list" role="listbox" aria-label="Places" hidden></div>
-<h3 class="ss-q">Organization name <span class="ss-opt">(optional)</span></h3><label class="ss-label" for="ss-organization">Search organizations</label><input id="ss-organization" class="input" name="organization" autocomplete="off" enterkeyhint="search" placeholder="Organization name">
-<button type="button" class="btn btn--text ss-loc" data-locate>${icon("locate", 20)}<span>Use my location</span></button><p class="wf-status" role="status"></p>
-<h3 class="ss-q">Which sport? <span class="ss-opt">(optional)</span></h3><div class="ss-grid" role="group" aria-label="Sport">${grid()}</div>
-<button type="button" class="btn btn--line ss-more" data-showall aria-expanded="${st.all}"${st.all ? " hidden" : ""}>Show all sports</button></div>
-<div class="ss-foot"><button type="button" class="btn btn--text" data-clear>Clear</button><button type="submit" class="btn btn--ink">Show programs</button></div></form>`,
-  });
-  const form = $("form", el);
-  form._sheet = st;
-  form._regrid = () => {
-    const g = $(".ss-grid", el);
-    g.innerHTML = grid();
-    g.classList.toggle("is-all", st.all);
-  };
-  $(".ss-grid", el).classList.toggle("is-all", st.all);
+  form._regrid();
+  $(".ss-grid", el).setAttribute("aria-busy", "false");
+  $(".ss-loading", el).hidden = true;
+  $("[data-showall]", el).hidden = st.all;
+  $("[data-showall]", el).setAttribute("aria-expanded", String(st.all));
   return el;
 }
 
@@ -2985,7 +3002,7 @@ const qsKey = (q, skip) =>
     .join("&");
 
 /** Navigate. replace: filter-only changes (no new history entry). */
-export function nav(href, { replace = false } = {}) {
+export function nav(href, { replace = false, force = false } = {}) {
   const to = appHref(href);
   if (!to) {
     if (href) location.href = href;
@@ -2997,7 +3014,7 @@ export function nav(href, { replace = false } = {}) {
     PENDING = true;
     if (replace) REPLACING = true;
     history.replaceState(null, "", to);
-    render();
+    render({ force });
     return;
   }
   // A link followed from a sheet takes over the sheet's Back step instead of adding one.
@@ -3012,14 +3029,14 @@ export function nav(href, { replace = false } = {}) {
     PENDING = true;
     if (replace) REPLACING = true;
     history.replaceState(null, "", to);
-    render();
+    render({ force });
     return;
   }
   PENDING = true;
   if (replace) {
     REPLACING = true;
     history.replaceState(history.state, "", to);
-    render();
+    render({ force });
   } else if (here() === to) {
     REPLACING = true;
     render({ force: true });
@@ -4124,16 +4141,19 @@ function boot() {
     if (op) {
       e.preventDefault();
       const w = op.getAttribute("data-open");
-      if (w === "search")
-        await openSearch(
+      if (w === "search") {
+        const preset =
           op.hasAttribute("data-place")
             ? {
                 place: op.getAttribute("data-place") || "",
                 sport: op.getAttribute("data-sport") || "",
               }
-            : await pagePreset(),
-        );
-      else if (w === "sports")
+            : await pagePreset();
+        const opening = openSearch(preset, op);
+        pushSheet();
+        await opening;
+        return;
+      } else if (w === "sports")
         await openSportsSheet(
           op.hasAttribute("data-sheet-bar") ? BAR_HREF : null,
         );
