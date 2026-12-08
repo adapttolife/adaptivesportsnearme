@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ASNM Hero World Capture</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f1ece2; }
+  .asnm-hero { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+  .asnm-hero__world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<section class="asnm-hero">
+  <canvas class="asnm-hero__world"></canvas>
+</section>
+<script type="module">
+import { mountHeroWorld } from "/beta/hero-world.js?v=11";
+
+const hero = document.querySelector(".asnm-hero");
+const canvas = document.querySelector(".asnm-hero__world");
+
+window.__bootHero = async () => {
+  const ctrl = await mountHeroWorld(hero, canvas, {
+    manual: true,
+    preserveDrawingBuffer: true,
+    ignoreSession: true,
+  });
+  if (!ctrl) throw new Error("mountHeroWorld returned null (WebGL2 or asset failed)");
+  window.__hero = ctrl;
+  return true;
+};
+</script>
+</body>
+</html>
