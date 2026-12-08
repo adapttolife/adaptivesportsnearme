@@ -1113,6 +1113,7 @@ body.ov-open {
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-width: 0;
 }
 
 .sh-tile {
@@ -1120,6 +1121,7 @@ body.ov-open {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   padding: 4px;
   border-radius: var(--r);
   text-decoration: none;
@@ -1128,6 +1130,7 @@ body.ov-open {
   line-height: 1.2;
   text-align: center;
   min-height: 44px;
+  overflow-wrap: break-word;
 }
 
 .sh-tile:hover .av {
@@ -2012,6 +2015,8 @@ textarea:focus {
   }
   .cards.is-rail > * {
     flex: 0 0 264px;
+    width: 264px;
+    min-width: 0;
     scroll-snap-align: start;
   }
 }
@@ -2033,6 +2038,20 @@ textarea:focus {
 .pcard:hover .plate .fig,
 .gcard:hover .plate .fig {
   scale: 1.03;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pcard .plate,
+  .gcard .plate {
+    transition:
+      transform var(--ease),
+      box-shadow var(--ease);
+  }
+  .pcard:hover .plate,
+  .gcard:hover .plate {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px -14px rgba(26, 26, 26, 0.26);
+  }
 }
 
 .pcard:focus-visible,

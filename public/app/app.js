@@ -1477,7 +1477,7 @@ export function grantInfo(g) {
 export function fig(key, { color, cls = "", big = false } = {}) {
   const k = key && OPTICAL[key] ? key : "multi";
   const o = OPTICAL[k];
-  const dk = 0.75;
+  const dk = 0.75 * Math.min(1.06, Math.max(0.92, Math.pow(0.31 / o[3], 0.25)));
   return `<i class="fig${cls ? " " + cls : ""}" aria-hidden="true" style="--src:url(/emblems/sports/${k}.svg);--w:${o[0]};--h:${o[1]};--g:${o[2]};--diag:${Math.hypot(o[0], o[1]).toFixed(3)};--dk:${dk.toFixed(3)}${color ? ";color:" + color : ""}"></i>`;
 }
 

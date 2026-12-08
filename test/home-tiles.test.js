@@ -26,3 +26,41 @@ test("the home tile wording matches the sport page wording", () => {
     assert.ok(sport.includes(literal), `sport.js uses ${literal}`);
   }
 });
+
+test("beta landing sport tiles stay uniform square boxes without clipping selection rings", () => {
+  const betaCss = read("public/beta/beta-landing.css");
+  const railBlock = betaCss.slice(
+    betaCss.indexOf(".asnm-st-rail {"),
+    betaCss.indexOf("/* Sport emblem micro-animations */"),
+  );
+  assert.match(railBlock, /\.asnm-st-rail\s*\{[^}]*padding:\s*6px\s+6px\s+4px;/);
+  assert.match(railBlock, /\.asnm-st\s*\{[^}]*flex:\s*0 0 88px;[^}]*width:\s*88px;[^}]*min-width:\s*0;/s);
+  assert.match(railBlock, /\.asnm-st__plate\s*\{[^}]*width:\s*88px;[^}]*height:\s*88px;[^}]*aspect-ratio:\s*1;[^}]*overflow:\s*hidden;/s);
+  assert.match(railBlock, /\.asnm-st__name\s*\{[^}]*overflow-wrap:\s*break-word;/s);
+  assert.match(railBlock, /@container\s+asnmwin\s+\(min-width:\s*840px\)\s*\{[\s\S]*grid-template-columns:\s*repeat\(9,\s*minmax\(0,\s*1fr\)\);/);
+  assert.match(railBlock, /@container\s+asnmwin\s+\(min-width:\s*840px\)\s*\{[\s\S]*\.asnm-st__plate\s*\{[^}]*width:\s*100%;[^}]*height:\s*auto;[^}]*container-type:\s*size;/s);
+
+  const betaHtml = read("src/beta-landing.js");
+  assert.match(betaHtml, /\/beta\/beta-landing\.css\?v=11/);
+
+  assert.match(betaCss, /\.asnm-hero__emblems\s*\{[^}]*grid-template-columns:\s*repeat\(8,\s*34px\);/s);
+  assert.match(betaCss, /\.asnm-fig\s*\{[^}]*scale:\s*calc\(var\(--fig-s,\s*1\)\s*\*\s*var\(--fig-hover,\s*1\)\);/s);
+  assert.match(betaCss, /\.asnm-fig\[data-fig="swimming"\]\s*\{[^}]*--fig-s:\s*1\.09;/);
+  assert.match(betaCss, /\.asnm-fig\[data-fig="basketball"\]\s*\{[^}]*--fig-s:\s*0\.84;/);
+});
+
+test("home page All sports tile and mobile card rails enforce uniform box sizing", () => {
+  const homeCss = read("public/app/views/home.css");
+  assert.match(homeCss, /\.v-home\s+\.st-grid\s*>\s*li\s*\{[^}]*min-width:\s*0;/s);
+  assert.match(homeCss, /\.v-home\s+\.st-name\s*\{[^}]*overflow-wrap:\s*break-word;/s);
+  assert.match(
+    homeCss,
+    /\.v-home\s+\.st-allbox\s*\{[^}]*width:\s*100%;[^}]*aspect-ratio:\s*1;[^}]*container-type:\s*size;[^}]*overflow:\s*hidden;/s,
+  );
+
+  const appCss = read("public/app/app.css");
+  assert.match(
+    appCss,
+    /\.cards\.is-rail\s*>\s*\*\s*\{[^}]*flex:\s*0 0 264px;[^}]*width:\s*264px;[^}]*min-width:\s*0;/s,
+  );
+});
