@@ -63,12 +63,6 @@ const art = (k) =>
   read(`public/emblems/sports/${k}.svg`).replace(/<title>[^<]*<\/title>/, "");
 const SHAPES = JSON.parse(read("public/data/states.json")).shapes;
 const MARK = read("public/app/logo-cream.svg").replace(/<!--[\s\S]*?-->/, "");
-const BRAND_MARK = read("public/app/logo.svg").replace(/<!--[\s\S]*?-->/, "");
-const HERO_DAY_DATA_URI =
-  "data:image/webp;base64," +
-  readFileSync(join(root, "public/beta/art/hero-day-v1-1920.webp")).toString(
-    "base64",
-  );
 
 // Layouts, in card pixels. [data-fit] text is sized to fill its box (x,y,w,h,largest) and
 // sits on the box's bottom; [data-art] drawings are placed by their own ink (x,y,w,h).
@@ -105,20 +99,6 @@ const LAYOUTS = {
       <div class="lk-fig" data-key="${k}" style="color:${C.INK}">${art(k)}</div>`,
       )
       .join("")}</div>`,
-  // The home Lauderdale Lakes card: painted v14 hero (adaptive sit-skier, boat, cheering
-  // dock, golden sun, low shoreline grass) with crisp editorial lockup in the open top-left sky.
-  lake: ({
-    title,
-    sub,
-  }) => `<div class="card lake-card">
-    <img class="lake-bg" src="${HERO_DAY_DATA_URI}" alt="">
-    <div class="lake-wash"></div>
-    <div class="lake-copy">
-      <div class="lake-brand"><span class="lake-mark">${BRAND_MARK}</span><span>Adaptive Sports Near Me</span></div>
-      <h1 class="lake-title">${title}</h1>
-      <p class="lake-sub">${sub}</p>
-    </div>
-  </div>`,
   // A state: its shape in coral on black, its name in cream.
   state: ({
     title,
@@ -133,10 +113,10 @@ const LAYOUTS = {
 const CARDS = [
   {
     path: HOME_CARD,
-    layout: "lake",
+    layout: "lineup",
     headline: "Find your place in adaptive sports.",
     title: "Find your place in<br>adaptive sports.",
-    sub: "2,200+ programs, grants &amp; events &middot; Always free",
+    keys: ["basketball", "running", "sledhockey", "tennis"],
   },
   {
     path: PAGE_CARDS.grants,
@@ -179,15 +159,7 @@ const CARDS = [
 const CSS = `html,body{margin:0}
 .card{position:relative;width:${W}px;height:${H}px;overflow:hidden}
 .t{position:absolute;margin:0;font-family:"Sofia Sans Extra Condensed","Sofia Sans",Arial,sans-serif;font-weight:900;text-transform:uppercase;line-height:.86;letter-spacing:-.012em}
-.mk,.shape,.pane{position:absolute}.mk{display:grid;place-items:center}.mk svg{display:block;width:100%;height:100%}
-.lake-card{background:#dce5e6;font-family:"Sofia Sans",Arial,sans-serif}
-.lake-bg{position:absolute;left:0;top:-24px;width:1200px;height:670px;object-fit:cover;display:block}
-.lake-wash{position:absolute;inset:0;background:radial-gradient(ellipse 640px 340px at 22% 24%,rgba(248,245,238,0.44),rgba(248,245,238,0.12) 55%,transparent 75%)}
-.lake-copy{position:absolute;left:46px;top:36px;width:496px;z-index:2;display:flex;flex-direction:column;align-items:flex-start}
-.lake-brand{display:inline-flex;align-items:center;gap:10px;padding:7px 14px 7px 10px;border-radius:7px;background:rgba(249,246,238,0.92);border:1px solid rgba(22,19,15,0.12);box-shadow:0 3px 12px rgba(22,19,15,0.08);font-size:14.5px;font-weight:800;letter-spacing:0.085em;text-transform:uppercase;color:#16130f}
-.lake-mark{width:25px;height:25px;display:block;flex:none}.lake-mark svg{display:block;width:100%;height:100%}
-.lake-title{margin:15px 0 0;font-family:"Sofia Sans",Arial,sans-serif;font-weight:900;font-size:61px;line-height:0.93;letter-spacing:-0.04em;color:#16130f;text-shadow:0 2px 18px rgba(248,245,238,0.88)}
-.lake-sub{margin:15px 0 0;display:inline-block;padding:8px 14px;border-radius:8px;background:rgba(249,246,238,0.92);border:1px solid rgba(22,19,15,0.11);box-shadow:0 4px 16px rgba(22,19,15,0.09);font-size:18px;font-weight:700;letter-spacing:-0.01em;color:#1a1612}`;
+.mk,.shape,.pane{position:absolute}.mk{display:grid;place-items:center}.mk svg{display:block;width:100%;height:100%}`;
 const FONTS = `<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400..900&family=Sofia+Sans+Extra+Condensed:wght@700..900&display=swap" rel="stylesheet">`;
 // The home lineup, by these rules (Alec, 2026-10-20, "dial in the sizing ratio"):
 // - one margin (M) at the left, the right, above the headline and below it;
@@ -347,10 +319,9 @@ for (const card of pick) {
   const big = await page.locator(".card").screenshot();
   if (ffmpeg) {
     writeFileSync(tmp, big);
-    // Lanczos down to size, then indexed palette with no dithering so every card stays
-    // crisp and under 300 KB (WhatsApp drops a preview image over 300 KB).
-    const maxColors = card.layout === "lake" ? 96 : 256;
-    const vf = `scale=${W}:${H}:flags=lanczos,split[a][b];[a]palettegen=max_colors=${maxColors}:stats_mode=full[p];[b][p]paletteuse=dither=none`;
+    // Lanczos down to size, then 256 colours with no dithering: flat cards look the same at
+    // half the bytes (WhatsApp drops a preview image over 300 KB).
+    const vf = `scale=${W}:${H}:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=none`;
     const r = spawnSync("ffmpeg", [
       "-nostdin",
       "-loglevel",
@@ -360,8 +331,6 @@ for (const card of pick) {
       tmp,
       "-filter_complex",
       vf,
-      "-compression_level",
-      "9",
       "-pred",
       "mixed",
       file,
