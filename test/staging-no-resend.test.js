@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "../src/staging.js";
+import prodWorker from "../src/index.js";
+import { queueFormConfirmation } from "../src/email.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const previewVars = JSON.parse(read("wrangler.json")).previews.vars;
@@ -153,9 +155,110 @@ test("without the webhook key, /api/resend-events answers 503 so Resend retries 
   assert.deepEqual(calls, []);
 });
 
+const captureLogs = (t) => {
+  const seen = { error: [], warn: [] };
+  for (const name of ["log", "error", "warn"]) {
+    const original = console[name];
+    console[name] = (...args) => {
+      if (name in seen) seen[name].push(args);
+    };
+    t.after(() => (console[name] = original));
+  }
+  return seen;
+};
+
 test("config/production-secrets.json lists what the staging Preview leaves unset, and production still requires each one", () => {
   const spec = JSON.parse(read("config/production-secrets.json"));
   const unset = Object.keys(spec.staging_preview_unset || {});
   assert.deepEqual(unset.sort(), ["RESEND_API_KEY", "RESEND_WEBHOOK_SECRET"]);
   for (const name of unset) assert.ok(name in spec.required, `${name} must stay required in production`);
+});
+
+for (const [path, body] of SIGN_IN) {
+  test(`on staging without the email sending key, ${path} warns instead of logging console.error`, async (t) => {
+    const seen = captureLogs(t);
+    watchFetch(t);
+    const x = preview(t);
+    const response = await x.post(path, body);
+    assert.equal(response.status, 503);
+    assert.equal(seen.error.length, 0);
+    assert.equal(seen.warn.length, 1);
+    assert.equal(seen.warn[0][1]?.reason, "Mail transport is not configured");
+  });
+
+  test(`on production without the email sending key, ${path} still logs console.error`, async (t) => {
+    const seen = captureLogs(t);
+    watchFetch(t);
+    const x = preview(t, { ENV_NAME: "production" });
+    const response = await prodWorker.fetch(
+      new Request("https://adaptivesportsnearme.com" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      x.env,
+      { waitUntil() {} },
+    );
+    assert.equal(response.status, 503);
+    assert.equal(seen.error.length, 1);
+    assert.equal(seen.error[0][1]?.reason, "Mail transport is not configured");
+  });
+}
+
+test("on staging, unexpected non-mail errors during sign-in still log console.error", async (t) => {
+  const seen = captureLogs(t);
+  const brokenDb = {
+    prepare() {
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          return null;
+        },
+        async run() {
+          throw new Error("D1 write failed");
+        },
+      };
+    },
+  };
+  const x = preview(t, { DB: brokenDb });
+  const response = await x.post("/api/profile-auth/request-link", {
+    email: "person@adapttolife.org",
+  });
+  assert.equal(response.status, 503);
+  assert.equal(seen.error.length, 1);
+  assert.equal(seen.error[0][1]?.reason, "D1 write failed");
+});
+
+test("on staging, queueFormConfirmation warns without console.error while still recording send_failures", async (t) => {
+  const seen = captureLogs(t);
+  const x = preview(t);
+  const jobs = [];
+  queueFormConfirmation(
+    x.env,
+    { waitUntil: (p) => jobs.push(p) },
+    { kind: "program", email: "person@adapttolife.org", program: "Test Club", key: "k1" },
+  );
+  await Promise.all(jobs);
+  assert.equal(seen.error.length, 0);
+  assert.equal(seen.warn.length, 1);
+  assert.equal(seen.warn[0][0], "Form confirmation unavailable");
+  const rows = await x.env.INTAKE.prepare("SELECT route, error FROM send_failures").all();
+  assert.equal(rows.results.length, 1);
+  assert.equal(rows.results[0].error, "Mail transport is not configured");
+});
+
+test("on production, queueFormConfirmation still logs console.error when mail is unconfigured", async (t) => {
+  const seen = captureLogs(t);
+  const x = preview(t, { ENV_NAME: "production" });
+  const jobs = [];
+  queueFormConfirmation(
+    x.env,
+    { waitUntil: (p) => jobs.push(p) },
+    { kind: "program", email: "person@adapttolife.org", program: "Test Club", key: "k2" },
+  );
+  await Promise.all(jobs);
+  assert.equal(seen.error.length, 1);
+  assert.equal(seen.error[0][0], "Form confirmation unavailable");
 });
