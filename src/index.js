@@ -11,7 +11,7 @@ import {
 import { intakeInbox, notifyIntake } from "./intake.js";
 import { handleUnsubscribe, setNewsletterTopic } from "./unsubscribe.js";
 import { handleResendEvents } from "./resend-events.js";
-import { mailAllowed } from "./mail-transport.js";
+import { mailAllowed, mailConfigured } from "./mail-transport.js";
 import { recordSendFailure } from "./mail-ledger.js";
 import { signInLinkLimited, SIGN_IN_LIMITED_MESSAGE } from "./signin-limit.js";
 import { renderBetaLandingHtml } from "./beta-landing.js";
@@ -1563,6 +1563,22 @@ async function handleProfileUpsert(request, env, ctx) {
   return json({ ok: true, id: session.profileId, isNew: false }, 200, PROFILE_CACHE);
 }
 
+function logMailFailure(env, message, err) {
+  const reason = err instanceof Error ? err.message : "unknown";
+  // Staging previews intentionally run with MAIL_TRANSPORT="resend" and no
+  // RESEND_API_KEY (docs/MAINTAINERS.md). Log that expected staging state at
+  // warn level so Workers Real-Time Issues does not fire false alerts, while
+  // keeping console.error for production and for any unexpected staging error.
+  const log =
+    env?.ENV_NAME === "staging" &&
+    env?.MAIL_TRANSPORT === "resend" &&
+    !mailConfigured(env) &&
+    reason === "Mail transport is not configured"
+      ? console.warn
+      : console.error;
+  log(message, { reason });
+}
+
 async function handleProfileLoginRequest(request, env, url) {
   if (!env.DB || !env.PROFILE_SIGNING_KEY)
     return json(
@@ -1595,9 +1611,7 @@ async function handleProfileLoginRequest(request, env, url) {
     );
     return response;
   } catch (err) {
-    console.error("profile login request failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "profile login request failed", err);
     return json(
       {
         ok: false,
@@ -1888,9 +1902,7 @@ async function handleOrganizationLoginRequest(request, env, url) {
     );
     return response;
   } catch (err) {
-    console.error("organization login link failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "organization login link failed", err);
     return json(
       { ok: false, error: "Organization sign-in is temporarily unavailable." },
       503,
@@ -3195,9 +3207,7 @@ async function handleBetaLoginRequest(request, env, url) {
     await sendBetaLoginLink(env, email, link.toString());
     return json({ ok: true }, 200, BETA_AUTH_CACHE);
   } catch (err) {
-    console.error("beta login link failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "beta login link failed", err);
     return json(
       {
         ok: false,
@@ -3388,9 +3398,7 @@ async function handleAdminBetaTesters(request, env, url) {
           invitation = sent?.dropped ? "not-sent-outside-production" : "sent";
         } catch (err) {
           invitation = "failed";
-          console.error("beta invitation failed", {
-            reason: err instanceof Error ? err.message : "unknown",
-          });
+          logMailFailure(env, "beta invitation failed", err);
           await recordSendFailure(env, "asnm-beta-invite", item.email, err);
         }
       }
@@ -3499,9 +3507,7 @@ async function handleAdminLoginRequest(request, env, url) {
     );
     return response;
   } catch (err) {
-    console.error("admin login link failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "admin login link failed", err);
     return json(
       { ok: false, error: "Admin sign-in is temporarily unavailable." },
       503,

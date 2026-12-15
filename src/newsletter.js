@@ -247,9 +247,15 @@ export async function sendWelcome(env, email, { name, beta, origin, key }) {
     }
     return !!(receipt?.id || receipt?.dropped);
   } catch (error) {
-    console.error("Newsletter welcome needs review", {
-      reason: String(error?.message || "").slice(0, 120),
-    });
+    const reason = String(error?.message || "").slice(0, 120);
+    const log =
+      env?.ENV_NAME === "staging" &&
+      env?.MAIL_TRANSPORT === "resend" &&
+      !mailConfigured(env) &&
+      reason === "Mail transport is not configured"
+        ? console.warn
+        : console.error;
+    log("Newsletter welcome needs review", { reason });
     await recordSendFailure(env, "asnm-welcome", email, error);
     return false;
   }
