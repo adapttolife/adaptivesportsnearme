@@ -201,6 +201,10 @@ import {
   serializeVoterCookie,
   voterKey,
 } from "./feedback-community.js";
+import {
+  clickupFeedbackConfigured,
+  fileFeedbackToClickup,
+} from "./clickup-feedback.js";
 
 const API_CACHE = "public, max-age=300, stale-while-revalidate=600";
 const FEED_CACHE = "public, max-age=300";
@@ -533,6 +537,11 @@ const application = {
       /^\/api\/admin-data\/queue(?:\/(\d+))?$/i,
     );
     if (adminQueue) return handleAdminQueue(request, env, adminQueue[1]);
+    const adminFeedbackClickup = url.pathname.match(
+      /^\/api\/admin-data\/feedback\/([a-z0-9-]{4,80})\/clickup$/i,
+    );
+    if (adminFeedbackClickup)
+      return handleAdminFeedbackClickup(request, env, adminFeedbackClickup[1]);
     const adminFeedback = url.pathname.match(
       /^\/api\/admin-data\/feedback(?:\/([a-z0-9-]{4,80}))?$/i,
     );
@@ -4146,6 +4155,20 @@ async function handleFeedbackSubmit(request, env, ctx) {
     else await attJob;
   }
 
+  if (clickupFeedbackConfigured(env, request.url)) {
+    const clickupJob = fileFeedbackToClickup(
+      env,
+      record || { id: null, ticket_code: ticketCode },
+      item,
+      record?.attachments || files,
+      { origin: feedbackOrigin(env, request.url), url: request.url },
+    ).catch((err) => {
+      console.error("feedback ClickUp auto-file failed:", err);
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(clickupJob);
+    else await clickupJob;
+  }
+
   // "Email me when this ships": the verified session email at once, or a double opt-in.
   let watching;
   if (record && /^(1|true|on|yes)$/i.test(str(fields.notify_on_ship))) {
@@ -4448,6 +4471,101 @@ async function handleAdminFeedback(request, env, id, ctx) {
       return json({ ok: false, error: "Invalid field value." }, 422, ADMIN_AUTH_CACHE);
     }
     console.error("admin feedback error:", err);
+    return json({ ok: false, error: "Admin feedback action failed." }, 500, ADMIN_AUTH_CACHE);
+  }
+}
+
+// Idempotent admin backfill/retry: files an unlinked feedback item into ClickUp and saves clickup_task_id.
+async function handleAdminFeedbackClickup(request, env, id) {
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "Method not allowed" }, 405, ADMIN_AUTH_CACHE);
+  }
+  const session = await authorizedAdminSession(request, env);
+  if (!session) {
+    return json(
+      { ok: false, error: "Sign in to access the admin dashboard." },
+      401,
+      ADMIN_AUTH_CACHE,
+    );
+  }
+  if (!env.DB) {
+    return json({ ok: false, error: "Database unavailable." }, 503, ADMIN_AUTH_CACHE);
+  }
+  try {
+    const existing = await getAdminFeedback(env.DB, id);
+    if (!existing) {
+      return json({ ok: false, error: "Feedback item not found." }, 404, ADMIN_AUTH_CACHE);
+    }
+    if (existing.clickup_task_id) {
+      return json(
+        {
+          ok: true,
+          already_linked: true,
+          clickup_task_id: existing.clickup_task_id,
+          clickup_url: existing.clickup_url,
+          item: existing,
+        },
+        200,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    if (!clickupFeedbackConfigured(env, request.url)) {
+      return json(
+        { ok: false, error: "ClickUp feedback filing is not configured." },
+        503,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    const result = await fileFeedbackToClickup(
+      env,
+      { id: existing.id, ticket_code: existing.ticket_code, created_at: existing.created_at },
+      existing,
+      [],
+      { origin: feedbackOrigin(env, request.url), url: request.url },
+    );
+    if (result.already_claimed) {
+      const latest = (await getAdminFeedback(env.DB, existing.id)) || existing;
+      if (latest.clickup_task_id) {
+        return json(
+          {
+            ok: true,
+            already_linked: true,
+            clickup_task_id: latest.clickup_task_id,
+            clickup_url: latest.clickup_url,
+            item: latest,
+          },
+          200,
+          ADMIN_AUTH_CACHE,
+        );
+      }
+      return json(
+        { ok: false, error: "ClickUp filing is already in progress for this feedback item." },
+        409,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    if (!result.ok) {
+      return json(
+        { ok: false, error: "Could not create a ClickUp task right now." },
+        502,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    const refreshed = (await getAdminFeedback(env.DB, existing.id)) || existing;
+    return json(
+      {
+        ok: true,
+        created: true,
+        saved_to_db: result.saved_to_db,
+        clickup_task_id: result.task_id,
+        clickup_url: result.task_url,
+        item: refreshed,
+      },
+      200,
+      ADMIN_AUTH_CACHE,
+    );
+  } catch (err) {
+    console.error("admin feedback ClickUp action failed:", err);
     return json({ ok: false, error: "Admin feedback action failed." }, 500, ADMIN_AUTH_CACHE);
   }
 }

@@ -57,6 +57,8 @@ test("staging previews and configs target the same Worker with isolated database
       // Page counts are production's alone: staging never counts into production's Umami.
       UMAMI_HOST: "",
       UMAMI_WEBSITE_ID: "",
+      // ClickUp auto-filing stays off on staging so preview tests never pollute the live tracker.
+      CLICKUP_FEEDBACK_LIST_ID: "",
     });
   }
   for (const target of [app.env.staging, preview]) {

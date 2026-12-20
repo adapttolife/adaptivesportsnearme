@@ -418,6 +418,31 @@ trigger production Workers Real-Time Issues alerts.
 `test/staging-no-resend.test.js` pins the fail-closed 503 behavior, and
 `test/deploy-boundaries.test.js` pins the preview observability settings.
 
+## Feedback auto-filing to ClickUp
+
+`src/clickup-feedback.js` wires `POST /api/feedback` (and the idempotent admin retry endpoint
+`POST /api/admin-data/feedback/:id/clickup`) to automatically create a ClickUp task, save the
+resulting `clickup_task_id` back onto `feedback_items`, and upload any magic-byte-verified
+screenshot attachments directly to the task (`POST /api/v2/task/{id}/attachment`).
+
+- **Activation:** set `CLICKUP_FEEDBACK_LIST_ID` (numeric ClickUp list ID) in `wrangler.json`
+  production `vars` and configure the `CLICKUP_TOKEN` ClickUp personal API token as a Worker secret
+  on `adaptivesportsnearme` (never in the dashboard while a staging upload is newest; follow
+  [Deploy](#deploy)). When either binding is empty, auto-filing is a quiet no-op.
+- **Staging isolation:** `previews`, `env.staging`, `wrangler.preview.json` and `wrangler.dev.json`
+  keep `CLICKUP_FEEDBACK_LIST_ID: ""` and leave the optional `CLICKUP_TOKEN` secret unset,
+  and non-production environments refuse to file to ClickUp unless `CLICKUP_ALLOW_NON_PROD="true"`
+  is explicitly set. Production also restricts filing to canonical site hostnames so version
+  preview URLs never touch the live tracker.
+- **No custom fields:** tasks use native ClickUp `markdown_description`, `priority`, and `tags`
+  only (so they work on any ClickUp list without requiring custom field IDs or plan quota).
+  Diagnostic `context_json` stays strictly in D1 `feedback_items` and is never copied to ClickUp;
+  each task links back to `/admin/feedback/:code`.
+- **Fail-open:** ClickUp errors or timeouts never fail a reporter's `POST /api/feedback` submission;
+  failures are logged and recorded in `send_failures` (`asnm-feedback-clickup` /
+  `asnm-feedback-clickup-attachment`), and admins can re-trigger filing later via
+  `POST /api/admin-data/feedback/:id/clickup`.
+
 ## Secrets (per worker)
 
 The production list lives in `config/production-secrets.json`: `ADMIN_AUTH_SIGNING_KEY`,
