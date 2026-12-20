@@ -15,7 +15,19 @@ test("staging previews and configs target the same Worker with isolated database
     Object.keys(app.previews).sort(),
     ["d1_databases", "observability", "ratelimits", "send_email", "vars"],
   );
-  assert.deepEqual(app.previews.observability, app.observability);
+  assert.deepEqual(app.observability, {
+    enabled: true,
+    issues: { enabled: true },
+  });
+  // Staging previews keep observability logs on, but disable Workers Real-Time
+  // Issues so expected staging 503s (such as unconfigured Resend keys) do not
+  // fire false alerts on the shared adaptivesportsnearme Worker.
+  for (const target of [app.previews, app.env.staging, preview]) {
+    assert.deepEqual(target.observability, {
+      enabled: true,
+      issues: { enabled: false },
+    });
+  }
   for (const target of [app.previews, app.env.staging, preview]) {
     assert.deepEqual(
       target.d1_databases,

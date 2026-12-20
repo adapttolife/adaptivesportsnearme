@@ -93,7 +93,7 @@
 			}
 		],
 		"observability": {
-			"issues": { "enabled": true },
+			"issues": { "enabled": false },
 			"enabled": true
 		},
 		"ratelimits": [
@@ -165,6 +165,7 @@
 				"crons": []
 			},
 			"observability": {
+				"issues": { "enabled": false },
 				"enabled": true
 			},
 			"ratelimits": [
