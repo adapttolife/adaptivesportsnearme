@@ -314,8 +314,9 @@ the named `staging` [Worker Preview](https://developers.cloudflare.com/workers/p
 1. A top-level `previews` block (Wrangler **4.135.0 or later**) with explicit
    staging variables (`ENV_NAME=staging`, `PRELAUNCH=false`, `MAIL_ALLOW`), the
    `asnm-db-staging` bindings for `DB` and `INTAKE`, `SEND_EMAIL`, `FORM_LIMITER`,
-   and observability. Top-level `assets` are inherited automatically; `src/staging.js`
-   keeps Previews HTTP-only.
+   and observability (logs enabled, Workers Real-Time Issues disabled so staging
+   503s do not alert on the shared production Worker). Top-level `assets` are
+   inherited automatically; `src/staging.js` keeps Previews HTTP-only.
 2. `previews_enabled: true` on the `adaptivesportsnearme.com` custom-domain route
    entry (without adding a production route for `staging.adaptivesportsnearme.com`).
 
@@ -409,7 +410,13 @@ preview can touch the live Resend list. What that means on staging:
   `send_failures` as "Mail transport is not configured".
 - The feedback "email me when this ships" confirmation is skipped.
 
-`test/staging-no-resend.test.js` pins this behavior.
+Because Worker Previews share the `adaptivesportsnearme` service name, staging
+keeps `observability.enabled: true` for logs while setting
+`observability.issues.enabled: false` so expected staging 503 responses do not
+trigger production Workers Real-Time Issues alerts.
+
+`test/staging-no-resend.test.js` pins the fail-closed 503 behavior, and
+`test/deploy-boundaries.test.js` pins the preview observability settings.
 
 ## Secrets (per worker)
 

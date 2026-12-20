@@ -47,7 +47,7 @@
 		"crons": []
 	},
 	"observability": {
-    "issues": { "enabled": true },
+		"issues": { "enabled": false },
 		"enabled": true
 	},
 	"ratelimits": [
