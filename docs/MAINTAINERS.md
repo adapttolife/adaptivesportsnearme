@@ -202,6 +202,10 @@ changes into `review_queue`; a human approves them before anything touches `orga
 The old approve screen (`src/admin.js`, `/api/admin/*`) was removed in October 2026, and
 nothing replaces it yet: `/admin` today reviews user submissions, not lane proposals. Until a
 replacement ships, nothing can approve `review_queue` proposals, so they pile up as `pending`.
+The direct writes are two evidence columns, both set by validate:
+`last_ok_at` (liveness evidence, feeds the freshness score — half-life 45 days, computed in
+the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.js` header.
+
 **Visiting organizations' websites (F-017).** `website_url` can come from anyone, so
 `src/lane-utils.js` puts these limits on every request the lanes make:
 
@@ -218,10 +222,6 @@ replacement ships, nothing can approve `review_queue` proposals, so they pile up
 Text read off a website carries `"unverified": true` and the label "From the organization's website,
 unverified" in the proposal's `evidence`. Any screen that shows proposals must print
 `scrapedLabel(lane, evidence)`, and nothing may approve a proposal without a person.
-
-The direct writes are two evidence columns, both set by validate:
-`last_ok_at` (liveness evidence, feeds the freshness score — half-life 45 days, computed in
-the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.js` header.
 
 **Environments:**
 
