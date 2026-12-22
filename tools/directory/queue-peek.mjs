@@ -7,6 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { WORKER_DIR, ROOT } from "./lib.mjs";
+import { SCRAPED_LABEL, scrapedLabel } from "../../src/lane-utils.js";
 
 function d1(sql) {
   const raw = execFileSync(
@@ -53,10 +54,12 @@ const rows = d1(
 const validate = { timeout: 0, http404: 0, other: 0 };
 const resolve = { domain: 0, name: 0, fuzzy: 0, other: 0 };
 const enrichConf = { high: 0, mid: 0, low: 0 };
+let scraped = 0;
 
 for (const r of rows) {
   const ev = parse(r.evidence);
   const ch = parse(r.proposed_change);
+  if (scrapedLabel(r.lane, ev)) scraped++;
   if (r.lane === "validate") {
     const detail = String(ev.detail || ev.error || "");
     const status = ev.http_status;
@@ -85,6 +88,7 @@ const snapshot = {
   validate,
   resolve,
   enrich_confidence: enrichConf,
+  scraped_unverified: scraped,
   note: "Read-only. Live stays locked. Timeouts are not dead sites.",
 };
 writeFileSync(
@@ -97,5 +101,6 @@ for (const c of counts) console.log(`  ${c.lane}: ${c.n}`);
 console.log("validate split:", validate);
 console.log("twins split:", resolve);
 console.log("contact fills by confidence:", enrichConf);
+console.log(`${SCRAPED_LABEL}: ${scraped}`);
 console.log("wrote queue-snapshot.json (local, not committed)");
 console.log("timeouts are not dead. live stays locked.");

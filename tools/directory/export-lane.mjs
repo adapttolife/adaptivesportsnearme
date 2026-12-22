@@ -6,6 +6,7 @@
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { staging, parseJson, isNeverTouch, ROOT } from "./lib.mjs";
+import { scrapedLabel } from "../../src/lane-utils.js";
 
 const lane = (process.argv[2] || "").toLowerCase();
 const allowed = new Set([
@@ -69,8 +70,10 @@ for (const r of rows) {
   let source = ev.url || r.website_url || "";
   if (/^http:\/\//i.test(source)) source = "https://" + source.slice(7);
   if (!/^https:\/\//i.test(source)) source = "https://adaptivesportsnearme.com";
+  const label = scrapedLabel(lane, ev);
   fills.push({
     id: r.organization_id,
+    ...(label ? { unverified: label } : {}),
     source_url: source,
     fields,
     queue_item: r.item_id,
@@ -106,5 +109,10 @@ writeFileSync(out, JSON.stringify(card, null, 2) + "\n");
 console.log(
   `exported ${lane}: fills ${fills.length} folds ${folds.length} skipped ${skipped.length}`,
 );
+const scraped = fills.filter((f) => f.unverified).length;
+if (scraped)
+  console.log(
+    `${scraped} of ${fills.length} fills: ${fills.find((f) => f.unverified).unverified}. Check each against another source before a yes.`,
+  );
 console.log(out);
 console.log("not approved. live stays locked. lint then wait for a yes.");
