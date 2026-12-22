@@ -191,7 +191,12 @@ async function signedAdminSessionId(request, secret) {
   return id && ID_RE.test(id) ? id : null;
 }
 
-export async function readAdminSession(request, db, secret) {
+export async function readAdminSession(
+  request,
+  db,
+  secret,
+  { extend = true } = {},
+) {
   const id = await signedAdminSessionId(request, secret);
   if (!id) return null;
   const row = await db
@@ -202,7 +207,7 @@ export async function readAdminSession(request, db, secret) {
     .first();
   const email = isAdminEmail(row?.email);
   if (!email) return null;
-  await extendAdminSession(db, id, row);
+  if (extend) await extendAdminSession(db, id, row);
   return { id, email };
 }
 
@@ -210,12 +215,12 @@ export async function readAdminSession(request, db, secret) {
 // 12 hours from sign-in and never earlier. adapttolife.org/admin writes longer rows
 // into this same table and applies its own expiry, so those rows stay as they are.
 async function extendAdminSession(db, id, row) {
-  const deadline = Math.min(
-    Date.now() + IDLE_SECONDS * 1000,
-    Date.parse(row.created_at) + SESSION_SECONDS * 1000,
-  );
-  if (!(deadline - Date.parse(row.expires_at) >= EXTEND_STEP_SECONDS * 1000))
-    return;
+  const cap = Date.parse(row.created_at) + SESSION_SECONDS * 1000;
+  const deadline = Math.min(Date.now() + IDLE_SECONDS * 1000, cap);
+  const gain = deadline - Date.parse(row.expires_at);
+  // The last move, to the cap itself, may be a small one.
+  const step = deadline === cap ? 1 : EXTEND_STEP_SECONDS * 1000;
+  if (!(gain >= step)) return;
   const expiresAt = new Date(deadline).toISOString();
   try {
     await db

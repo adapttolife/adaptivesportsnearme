@@ -1361,31 +1361,36 @@ function mountBlogTools(root) {
   };
 }
 function mountSignout(root) {
-  const offs = [];
-  const wire = (selector, endpoint) => {
-    const button = root.querySelector(selector);
-    if (!button) return;
+  const buttons = [
+    [".adm-signout", "/api/admin-auth/signout"],
+    [".adm-signout-everywhere", "/api/admin-auth/signout-everywhere"],
+  ]
+    .map(([selector, endpoint]) => [root.querySelector(selector), endpoint])
+    .filter(([button]) => button);
+  // Both wait for the one that was pressed, so signing out here can't end the
+  // session that signing out everywhere needs.
+  const busy = (on) => buttons.forEach(([button]) => (button.disabled = on));
+  const offs = buttons.map(([button, endpoint]) => {
     const leave = async () => {
       const status = root.querySelector(".adm-status");
-      button.disabled = true;
-      if (status) status.textContent = "Signing out…";
+      const say = (text) => status && (status.textContent = text);
+      busy(true);
+      say("Signing out…");
+      let error = "We couldn't sign you out. Please try again.";
       try {
         const { result, body } = await api(endpoint, { method: "POST" });
-        // 401: the session had already ended, so there is nothing left to sign out of.
-        if (result.status !== 401 && (!result.ok || !body.ok))
-          throw new Error("Sign-out failed.");
-        A.nav("/admin", { replace: true, force: true });
+        if (result.ok && body.ok)
+          return A.nav("/admin", { replace: true, force: true });
+        error = body.error || error;
       } catch {
-        if (status)
-          status.textContent = "We couldn't sign you out. Please try again.";
-        button.disabled = false;
+        // Offline or no answer: say so below.
       }
+      say(error);
+      busy(false);
     };
     button.addEventListener("click", leave);
-    offs.push(() => button.removeEventListener("click", leave));
-  };
-  wire(".adm-signout", "/api/admin-auth/signout");
-  wire(".adm-signout-everywhere", "/api/admin-auth/signout-everywhere");
+    return () => button.removeEventListener("click", leave);
+  });
   return () => offs.forEach((off) => off());
 }
 export function mount(root) {

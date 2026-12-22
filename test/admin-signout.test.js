@@ -157,6 +157,39 @@ test("a failed revoke is reported and keeps the cookie, so sign-out can be tried
   assert.equal(await s.status(cookie), 401);
 });
 
+test("sign-out never claims success when admin sign-in is not configured", async (t) => {
+  const s = setup(t);
+  t.mock.method(console, "error", () => {});
+  const { id, cookie } = await s.signIn();
+  delete s.env.ADMIN_AUTH_SIGNING_KEY;
+  for (const path of [signOut, signOutEverywhere]) {
+    const response = await s.call(path, cookie, "POST");
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("Set-Cookie"), null);
+  }
+  assert.equal(s.row(id).revoked_at, null);
+});
+
+test("sign out everywhere does not extend the session it is ending", async (t) => {
+  const s = setup(t);
+  const { id, cookie } = await s.signIn();
+  t.mock.timers.setTime(START + HOUR);
+  assert.equal((await s.call(signOutEverywhere, cookie, "POST")).status, 200);
+  assert.equal(s.row(id).expires_at, new Date(START + 2 * HOUR).toISOString());
+});
+
+test("an active session reaches the full twelve hours", async (t) => {
+  const s = setup(t);
+  const { cookie } = await s.signIn();
+  const minute = HOUR / 60;
+  for (const at of [116, 232, 348, 464, 596 - 20, 596, 604, 715, 719]) {
+    t.mock.timers.setTime(START + at * minute);
+    assert.equal(await s.status(cookie), 200, `minute ${at}`);
+  }
+  t.mock.timers.setTime(START + 12 * HOUR);
+  assert.equal(await s.status(cookie), 401);
+});
+
 test("an admin session ends after two idle hours", async (t) => {
   const s = setup(t);
   const { cookie } = await s.signIn();

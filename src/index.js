@@ -3590,24 +3590,38 @@ async function handleAdminSession(request, env) {
 }
 
 async function handleAdminSignout(request, env) {
+  if (!adminAuthReady(env)) return adminSignoutFailed("not configured");
   try {
-    if (adminAuthReady(env))
-      await revokeAdminSession(request, env.DB, adminAuthSecret(env));
+    await revokeAdminSession(request, env.DB, adminAuthSecret(env));
     return adminSignoutResponse();
   } catch (err) {
-    return adminSignoutFailed(err);
+    return adminSignoutFailed(err instanceof Error ? err.message : "unknown");
   }
 }
 
 async function handleAdminSignoutEverywhere(request, env) {
+  if (!adminAuthReady(env)) return adminSignoutFailed("not configured");
   try {
-    const session = await authorizedAdminSession(request, env);
+    const session = await readAdminSession(
+      request,
+      env.DB,
+      adminAuthSecret(env),
+      { extend: false },
+    );
     if (!session)
-      return json({ ok: false, error: "Sign in first." }, 401, ADMIN_AUTH_CACHE);
+      return json(
+        {
+          ok: false,
+          error:
+            "Your session has ended. Sign in again, then choose Sign out everywhere.",
+        },
+        401,
+        ADMIN_AUTH_CACHE,
+      );
     await revokeAdminSessions(env.DB, session.email);
     return adminSignoutResponse();
   } catch (err) {
-    return adminSignoutFailed(err);
+    return adminSignoutFailed(err instanceof Error ? err.message : "unknown");
   }
 }
 
@@ -3617,11 +3631,9 @@ function adminSignoutResponse() {
   return response;
 }
 
-// Keep the cookie: the session is still live, and signing out again needs it.
-function adminSignoutFailed(err) {
-  console.error("admin sign-out failed", {
-    reason: err instanceof Error ? err.message : "unknown",
-  });
+// Keep the cookie: the session may still be live, and signing out again needs it.
+function adminSignoutFailed(reason) {
+  console.error("admin sign-out failed", { reason });
   return json(
     { ok: false, error: "We couldn't sign you out. Please try again." },
     503,
