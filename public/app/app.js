@@ -2888,6 +2888,7 @@ export async function openSportsSheet(opts) {
 
 const ROUTES = [
   ["/", "home"],
+  ["/api", "api"],
   ["/near/:place", "near"],
   ["/sports", "sports"],
   ["/sports/:key", "sport"],
@@ -3230,7 +3231,9 @@ async function render({ force = false } = {}) {
       })
     : Promise.resolve(null);
   // Beta feedback must stay reachable even if the directory API is down.
-  if (name === "beta-form") {
+  if (name === "api") {
+    data = null;
+  } else if (name === "beta-form") {
     data = await loadData().catch(() => null);
   } else {
     try {

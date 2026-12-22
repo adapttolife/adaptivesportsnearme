@@ -140,6 +140,19 @@ const serve = (path, env) => {
 const viaWorker = (path, env) =>
   worker.fetch(new Request(ORIGIN + path), env, {});
 
+test("/api serves the themed API documentation page", async () => {
+  const response = await serve("/api", {
+    ENV_NAME: "production",
+    ASSETS: assets(),
+  });
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-robots-tag"), "noindex");
+  assert.equal(titleOf(html), `API documentation · ${SITE_NAME}`);
+  assert.match(html, /modulepreload[^>]+\/app\/views\/api\.js/);
+  assert.match(html, /name="description" content="How organizations can read and manage/);
+});
+
 test("injectMeta replaces the whole meta block: one canonical, one og:title, the page's own title and description", () => {
   const url = new URL(ORIGIN + "/sports/tennis/");
   const html = injectMeta(
