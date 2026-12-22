@@ -13,8 +13,8 @@ import {
   fetchText,
   fetchBudget,
   linkCheckStmt,
+  notVisitedBy,
   visitCutoff,
-  NOT_RECENTLY_VISITED,
   REVIEWED_ORG,
   SCRAPED_EVIDENCE,
 } from "../lane-utils.js";
@@ -99,7 +99,7 @@ export async function classifyLane({ db, cursor }) {
     .prepare(
       `SELECT id, name, description, website_url, sport, sport_key, sports_json FROM organizations
      WHERE status = 'active' AND (sport IS NULL OR sport = 'Multi-Sport') AND ${REVIEWED_ORG}
-       AND ${NOT_RECENTLY_VISITED} AND id > ?
+       AND ${notVisitedBy("classify")} AND id > ?
      ORDER BY id LIMIT ?`,
     )
     .bind(visitCutoff(), cursor, CLASSIFY_BATCH)

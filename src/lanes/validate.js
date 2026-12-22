@@ -11,8 +11,6 @@ import {
   checkUrl,
   fetchBudget,
   linkCheckStmt,
-  visitCutoff,
-  NOT_RECENTLY_VISITED,
   REVIEWED_ORG,
 } from "../lane-utils.js";
 
@@ -24,11 +22,10 @@ export async function validateLane({ db }) {
     .prepare(
       `SELECT id, name, website_url FROM organizations
      WHERE website_url IS NOT NULL AND status = 'active' AND ${REVIEWED_ORG}
-       AND ${NOT_RECENTLY_VISITED}
        AND (last_checked_at IS NULL OR last_checked_at <= ?)
      ORDER BY (last_checked_at IS NOT NULL), last_checked_at ASC, id LIMIT ?`,
     )
-    .bind(visitCutoff(), cutoff, VALIDATE_BATCH)
+    .bind(cutoff, VALIDATE_BATCH)
     .all();
   if (!orgs.length)
     return { cursor: "", processed: 0, flagged: 0, detail: "no candidates" };

@@ -56,9 +56,13 @@ export function proposeStmt(
 export const REVIEWED_ORG = `(organizations.is_public = 1 OR organizations.verification_status = 'verified'
        OR TRIM(COALESCE(organizations.claim_email, '')) <> '')`;
 
-// SQL: no lane visited this organization's site since ? (bind visitCutoff()).
-export const NOT_RECENTLY_VISITED = `NOT EXISTS (SELECT 1 FROM link_checks
-       WHERE link_checks.organization_id = organizations.id AND link_checks.checked_at > ?)`;
+// SQL: this lane has not visited the organization's site since ? (bind visitCutoff()). Per lane on
+// purpose: enrich and classify page by id, so one lane's visit must not hide a row from the other.
+// validate has its own seven-day limit on last_checked_at.
+export const notVisitedBy = (
+  lane,
+) => `NOT EXISTS (SELECT 1 FROM link_checks WHERE link_checks.organization_id = organizations.id
+       AND link_checks.checked_at > ? AND link_checks.lane = '${lane}')`;
 const ORG_COOLDOWN_MS = 24 * 3600000;
 export const visitCutoff = (now = Date.now()) =>
   new Date(now - ORG_COOLDOWN_MS).toISOString();
@@ -239,7 +243,7 @@ export async function fetchText(
   }
 }
 
-// Evidence of a visit. It is also what NOT_RECENTLY_VISITED reads, so every visit records one.
+// Evidence of a visit. It is also what notVisitedBy() reads, so every visit records one.
 export function linkCheckStmt(db, org, lane, check, now) {
   return db
     .prepare(

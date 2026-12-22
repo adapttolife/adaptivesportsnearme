@@ -212,8 +212,8 @@ replacement ships, nothing can approve `review_queue` proposals, so they pile up
 - Redirects stay on the organization's own registrable domain, 3 at most. A site that now
   redirects to another domain is recorded in `link_checks` (`ok = 0`, with where it goes in
   `detail`) and is not proposed as dead. Its `last_ok_at` stops moving until someone updates the link.
-- At most 40 requests a run and 8 an organization, and one visit per organization every 24 hours
-  across all lanes.
+- At most 40 requests a run and 8 an organization. Enrich and classify each visit an organization at
+  most once every 24 hours; validate at most once every 7 days.
 
 Text read off a website carries `"unverified": true` and the label "From the organization's website,
 unverified" in the proposal's `evidence`. Any screen that shows proposals must print

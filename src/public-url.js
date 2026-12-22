@@ -31,17 +31,25 @@ const cleanHost = (hostname) =>
 const underSuffix = (host, suffix) =>
   host === suffix || host.endsWith(`.${suffix}`);
 
+// One DNS label. An empty one ("example..org", "localhost..") never matches.
+const LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
+
 export function isPublicHostname(hostname) {
   const host = cleanHost(hostname);
-  if (!host || PRIVATE_SUFFIXES.some((s) => underSuffix(host, s))) return false;
-  if (host.includes(":") || ipv4Address(host)) return false;
-  return host.includes(".");
+  if (PRIVATE_SUFFIXES.some((s) => underSuffix(host, s))) return false;
+  if (ipv4Address(host) || host.length > 253) return false;
+  const labels = host.split(".");
+  return (
+    labels.length >= 2 &&
+    labels.every((label) => LABEL.test(label)) &&
+    !/^\d+$/.test(labels.at(-1))
+  );
 }
 
 export function normalizePublicUrl(value) {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
-  if (raw.length > MAX_URL_LENGTH || raw.startsWith("//"))
+  if (raw.length > MAX_URL_LENGTH || /^[/\\]/.test(raw))
     throw new Error("url-invalid");
   const suppliedScheme = /^[a-z][a-z\d+.-]*:/i.test(raw);
   let url;
@@ -103,14 +111,12 @@ const SHARED_HOSTS = [
   "ghost.io",
   "teamsnapsites.com",
   "sportngin.com",
-  "google.com",
   "github.io",
   "gitlab.io",
   "netlify.app",
   "vercel.app",
   "pages.dev",
   "workers.dev",
-  "r2.dev",
   "trycloudflare.com",
   "ngrok.io",
   "ngrok.app",
@@ -121,21 +127,31 @@ const SHARED_HOSTS = [
   "web.app",
   "firebaseapp.com",
   "appspot.com",
+  "azurewebsites.net",
+];
+// Hosts where the customer's name can sit at any depth: only the exact same host is one site.
+const EXACT_HOSTS = [
+  "google.com",
   "run.app",
+  "r2.dev",
   "cloudfront.net",
   "amazonaws.com",
-  "azurewebsites.net",
   "windows.net",
   "azurestaticapps.net",
 ];
 
 // "co.uk", "org.au": a second level that is part of the public suffix, under a two-letter country.
 const COUNTRY_SECOND_LEVELS = new Set(
-  "ac co com edu gob gouv gov govt ltd me mil net nhs nom or org plc police sch school".split(
+  "ac co com edu gob gouv gov govt ltd me mil net nhs nom or org plc police sch".split(
     " ",
   ),
 );
 // "k12.ca.us", "lib.ny.us": school, library and town names sit one level deeper under a US state.
+const US_STATES = new Set(
+  "ak al ar az ca co ct dc de fl ga hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv ny oh ok or pa ri sc sd tn tx ut va vt wa wi wv wy".split(
+    " ",
+  ),
+);
 const US_LOCAL_LEVELS = new Set("cc cog dst gen k12 lib mus pvt tec".split(" "));
 
 // The domain an organization registered: "www.example.org" -> "example.org". A short rule set, not
@@ -145,10 +161,12 @@ export function registrableDomain(hostname) {
   const host = cleanHost(hostname);
   const labels = host.split(".");
   if (labels.length <= 2) return host;
-  if (SHARED_HOSTS.some((s) => underSuffix(host, s))) return host;
+  if (EXACT_HOSTS.some((s) => underSuffix(host, s))) return host;
+  const shared = SHARED_HOSTS.find((s) => underSuffix(host, s));
+  if (shared) return labels.slice(-(shared.split(".").length + 1)).join(".");
   const [third, second, top] = labels.slice(-3);
   let keep = 2;
-  if (top === "us" && second.length === 2)
+  if (top === "us" && US_STATES.has(second))
     keep = US_LOCAL_LEVELS.has(third) ? 4 : 3;
   else if (top.length === 2 && COUNTRY_SECOND_LEVELS.has(second)) keep = 3;
   return labels.slice(-keep).join(".");
@@ -156,9 +174,11 @@ export function registrableDomain(hostname) {
 
 export function sameSite(a, b) {
   try {
+    const [x, y] = [new URL(a).hostname, new URL(b).hostname];
     return (
-      registrableDomain(new URL(a).hostname) ===
-      registrableDomain(new URL(b).hostname)
+      isPublicHostname(x) &&
+      isPublicHostname(y) &&
+      registrableDomain(x) === registrableDomain(y)
     );
   } catch {
     return false;

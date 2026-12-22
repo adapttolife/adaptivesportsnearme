@@ -42,6 +42,15 @@ test("public URL writes reject unsafe or non-public URLs", () => {
     "http://2130706433/",
     "http://0x7f.1/",
     "http://127.0.0.1./",
+    "http://127.0.0.1../",
+    "http://169.254.169.254../",
+    "http://localhost../",
+    "http://metadata.google.internal../",
+    "http://../",
+    "http://.a/",
+    "http://a..b/",
+    "/contact.html",
+    "\\about.html",
     `https://example.org/${"a".repeat(500)}`,
   ]) assert.throws(() => normalizePublicUrl(value), /url-invalid/);
 });
@@ -69,7 +78,11 @@ test("registrable domains group an organization's own names and split shared hos
     ["parks.springfield.k12.il.us", "springfield.k12.il.us"],
     ["www.boulder.co.us", "boulder.co.us"],
     ["club.wixsite.com", "club.wixsite.com"],
+    ["www.club.wixsite.com", "club.wixsite.com"],
     ["club.github.io", "club.github.io"],
+    ["club.s3.amazonaws.com", "club.s3.amazonaws.com"],
+    ["www.school.co", "school.co"],
+    ["www.go.us", "go.us"],
   ])
     assert.equal(registrableDomain(host), expected, host);
   assert.ok(sameSite("http://example.org/", "https://www.example.org/x"));
@@ -77,4 +90,6 @@ test("registrable domains group an organization's own names and split shared hos
   assert.ok(!sameSite("https://example.org/", "https://notexample.org/"));
   assert.ok(!sameSite("https://a.wixsite.com/", "https://b.wixsite.com/"));
   assert.ok(!sameSite("https://a.co.uk/", "https://b.co.uk/"));
+  assert.ok(!sameSite("https://evil.org../", "https://victim.org../"));
+  assert.ok(!sameSite("file:///etc/passwd", "file:///etc/hosts"));
 });

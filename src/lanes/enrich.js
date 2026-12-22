@@ -12,8 +12,8 @@ import {
   fetchText,
   fetchBudget,
   linkCheckStmt,
+  notVisitedBy,
   visitCutoff,
-  NOT_RECENTLY_VISITED,
   REVIEWED_ORG,
   SCRAPED_EVIDENCE,
 } from "../lane-utils.js";
@@ -151,7 +151,7 @@ export async function enrichLane({ db, cursor }) {
     .prepare(
       `SELECT id, name, website_url, email, phone, city, state, zip FROM organizations
      WHERE website_url IS NOT NULL AND status = 'active' AND ${REVIEWED_ORG}
-       AND ${NOT_RECENTLY_VISITED}
+       AND ${notVisitedBy("enrich")}
        AND (email IS NULL OR phone IS NULL OR state IS NULL OR city IS NULL)
        AND id > ?
      ORDER BY id LIMIT ?`,
@@ -183,6 +183,7 @@ export async function enrichLane({ db, cursor }) {
     lastId = org.id;
   };
   for (const org of orgs) {
+    if (stopped) break;
     if (pending.has(org.id)) {
       done(org);
       continue; // don't re-scrape while a proposal awaits review
@@ -208,10 +209,7 @@ export async function enrichLane({ db, cursor }) {
         site: org.website_url,
         budget,
       });
-      if (contact.fatal) {
-        stopped = true;
-        break;
-      } // platform limit: stop, record nothing false
+      if (contact.fatal) stopped = true; // platform limit: keep what the homepage gave, then stop
       if (contact.ok) {
         contactPageUrl = contactUrl;
         const fromContact = extractTiered(contact.text, contact.finalUrl);

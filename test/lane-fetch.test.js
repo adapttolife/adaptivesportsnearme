@@ -8,6 +8,7 @@ import {
   REQUESTS_PER_RUN,
   SCRAPED_LABEL,
   checkUrl,
+  fetchBudget,
   fetchText,
   scrapedLabel,
 } from "../src/lane-utils.js";
@@ -201,13 +202,14 @@ test("stored rows are checked again at fetch time, and a refused URL is not call
     "file:///etc/passwd",
     "https://example.org:8443/",
     "/about/#staff",
+    "/contact.html",
   ];
   bad.forEach((website_url, i) => x.addOrg(`bad${i}`, { website_url }));
   const result = await validateLane({ db: x.db });
   assert.deepEqual(x.calls, []);
   assert.equal(result.processed, bad.length);
   assert.equal(result.flagged, 0);
-  assert.match(result.detail, /7 not followed/);
+  assert.match(result.detail, /8 not followed/);
   assert.equal(x.all("SELECT * FROM review_queue").length, 0);
   assert.ok(
     x
@@ -279,6 +281,19 @@ test("the GET fallback carries on from where HEAD was refused and shares its red
     "HEAD https://org.example/home",
     "GET https://org.example/home",
   ]);
+  // Two redirects on HEAD leave one for GET.
+  const y = setup(t, (url, init) => {
+    const n = Number(new URL(url).pathname.slice(1) || 0);
+    if (init.method === "HEAD" && n === 2)
+      return new Response(null, { status: 405 });
+    return redirect(`/${n + 1}`);
+  });
+  const out = await checkUrl("https://org.example/");
+  assert.equal(out.detail, "too many redirects");
+  assert.deepEqual(y.calls.slice(3), [
+    "GET https://org.example/2",
+    "GET https://org.example/3",
+  ]);
 });
 
 test("a second page is fetched only on the organization's own domain", async (t) => {
@@ -322,25 +337,69 @@ test("a run stops at its request limit and resumes at the first organization it 
   assert.equal(x.calls[0], `GET ${next}`);
 });
 
-test("one organization cannot use more than its own share of a run", async (t) => {
-  const x = setup(t, (_, init) => {
-    if (init.method === "HEAD") throw new Error("reset");
-    return redirect("/again");
-  });
-  x.addOrg("loop");
-  await validateLane({ db: x.db });
-  assert.ok(x.calls.length <= REQUESTS_PER_ORG, String(x.calls.length));
+test("the request allowance is per organization and per run", async (t) => {
+  const budget = fetchBudget();
+  let total = 0;
+  while (budget.startOrg()) {
+    let used = 0;
+    while (budget.take()) used++;
+    assert.equal(used, REQUESTS_PER_ORG);
+    total += used;
+  }
+  assert.equal(total, REQUESTS_PER_RUN);
+  assert.equal(budget.take(), false);
+
+  const x = setup(t, () => page("hi"));
+  const spent = fetchBudget();
+  for (let i = 0; i < REQUESTS_PER_ORG; i++) spent.take();
+  const out = await fetchText("https://org.example/", { budget: spent });
+  assert.equal(out.detail, "request limit reached");
+  assert.deepEqual(x.calls, []);
 });
 
-test("an organization is visited at most once a day across the lanes", async (t) => {
+test("a lane visits an organization at most once a day, and lanes don't hide rows from each other", async (t) => {
   const x = setup(t, () => page("nothing here"));
-  x.addOrg("org");
-  await runAll(x.db);
-  await runAll(x.db);
-  assert.equal(x.calls.length, 1);
+  for (let i = 10; i < 40; i++) x.addOrg(`org${i}`);
+  const visited = () => {
+    const ids = x.calls.splice(0).map((c) => new URL(c.split(" ")[1]).host);
+    return ids.sort();
+  };
+  const batch = (from) =>
+    Array.from({ length: 15 }, (_, i) => `org${from + i}.example`);
+  // Alternating, as the hourly rotation does: both lanes cover every row, in order.
+  const e1 = await enrichLane({ db: x.db, cursor: "" });
+  assert.deepEqual(visited(), batch(10));
+  const c1 = await classifyLane({ db: x.db, cursor: "" });
+  assert.deepEqual(visited(), batch(10));
+  await enrichLane({ db: x.db, cursor: e1.cursor });
+  assert.deepEqual(visited(), batch(25));
+  await classifyLane({ db: x.db, cursor: c1.cursor });
+  assert.deepEqual(visited(), batch(25));
+  // A new cycle on the same day visits nobody; the next day it does.
+  await enrichLane({ db: x.db, cursor: "" });
+  await classifyLane({ db: x.db, cursor: "" });
+  assert.deepEqual(visited(), []);
   x.sqlite.exec("UPDATE link_checks SET checked_at = '2026-01-01T00:00:00.000Z'");
   await enrichLane({ db: x.db, cursor: "" });
-  assert.equal(x.calls.length, 2);
+  assert.deepEqual(visited(), batch(10));
+});
+
+test("hitting the platform limit on the contact page keeps what the homepage gave", async (t) => {
+  const x = setup(t, {
+    "https://a.example/": () =>
+      page('<a href="tel:5185550100">Call</a> <a href="/contact">Contact</a>'),
+    "https://a.example/contact": () => {
+      throw new Error("Too many subrequests.");
+    },
+  });
+  x.addOrg("a");
+  x.addOrg("b");
+  const out = await enrichLane({ db: x.db, cursor: "" });
+  assert.equal(out.cursor, "a");
+  assert.match(out.detail, /request limit/);
+  const [row] = x.all("SELECT proposed_change FROM review_queue");
+  assert.ok(JSON.parse(row.proposed_change).phone.to);
+  assert.ok(!x.calls.some((c) => c.includes("b.example")));
 });
 
 test("a page is read only up to the cap", async (t) => {
@@ -367,7 +426,6 @@ test("proposals built from a website say so; other proposals don't", async (t) =
   x.addOrg("a");
   x.addOrg("b", { name: "Sled Hockey Club", website_url: null });
   await enrichLane({ db: x.db, cursor: "" });
-  x.sqlite.exec("DELETE FROM link_checks");
   await classifyLane({ db: x.db, cursor: "" });
   const rows = x.all("SELECT * FROM review_queue ORDER BY item_id");
   assert.deepEqual(
