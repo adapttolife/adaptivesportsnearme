@@ -119,11 +119,15 @@ export function clearOrgCookie() {
 }
 
 export async function readOrganizationSession(request, db, secret) {
-  const value = parseCookieHeader(
+  const cookieValue = parseCookieHeader(
     request.headers.get("Cookie"),
     ORG_COOKIE_NAME,
   );
-  const id = await verifyProfileCookie(value, secret);
+  const authorization = request.headers.get("Authorization") || "";
+  const bearerValue = /^Bearer\s+([^\s]+)$/i.exec(authorization)?.[1] || "";
+  const id =
+    (await verifyProfileCookie(cookieValue, secret)) ||
+    (await verifyProfileCookie(bearerValue, secret));
   if (!id || !ID_RE.test(id)) return null;
   const session = await db
     .prepare(
@@ -511,6 +515,47 @@ const readEvent = async (db, eventId, organizationId) =>
 
 async function claimedOrganization(db, id, email) {
   return organizationForClaimEmail(db, id, email);
+}
+
+export async function publishedClaimedOrganizationId(db, id, email) {
+  if (!ID_RE.test(String(id || ""))) return null;
+  const organization = await db
+    .prepare(
+      `SELECT id FROM organizations
+       WHERE id = ? AND claim_email = ? COLLATE NOCASE
+         AND is_public = 1 AND status = 'active'`,
+    )
+    .bind(id, email)
+    .first();
+  return organization?.id || null;
+}
+
+export async function publishedProgramOrganizationId(db, programId, email) {
+  if (!/^[a-z0-9-]{1,80}$/i.test(String(programId || ""))) return null;
+  const organization = await db
+    .prepare(
+      `SELECT o.id FROM programs p
+       JOIN organizations o ON o.id = p.organization_id
+       WHERE p.id = ? AND o.claim_email = ? COLLATE NOCASE
+         AND o.is_public = 1 AND o.status = 'active'`,
+    )
+    .bind(programId, email)
+    .first();
+  return organization?.id || null;
+}
+
+export async function publishedEventOrganizationId(db, eventId, email) {
+  if (!/^[a-z0-9-]{1,80}$/i.test(String(eventId || ""))) return null;
+  const organization = await db
+    .prepare(
+      `SELECT o.id FROM events e
+       JOIN organizations o ON o.id = e.org_id
+       WHERE e.id = ? AND o.claim_email = ? COLLATE NOCASE
+         AND o.is_public = 1 AND o.status = 'active'`,
+    )
+    .bind(eventId, email)
+    .first();
+  return organization?.id || null;
 }
 
 const managedBoolean = (value, fallback = 0) =>

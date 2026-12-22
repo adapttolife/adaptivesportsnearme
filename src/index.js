@@ -32,6 +32,10 @@ import { renderBetaLandingHtml } from "./beta-landing.js";
 //   GET  /api/listings         -> cached slim snapshot the site's lists and maps load first
 //   GET  /api/directory        -> cached full public snapshot for client filters/maps
 //   GET  /api/programs         -> directory list (sport/state/q + zip/city/lat-lng nearby, paged)
+//   POST /api/programs         -> create a program for the signed-in organization's public listing
+//   PATCH|PUT /api/programs/:id -> update an owned program
+//   POST /api/events           -> create an event for the signed-in organization's public listing
+//   PATCH|PUT /api/events/:id  -> update an owned event
 //   GET  /, /programs/:id, /sports/:key, /states/:st, /grants, /events, ... -> the site's
 //                                 pages: one app shell (public/index.html + public/app/) with
 //                                 each page's own title, description and canonical (src/pages.js)
@@ -128,6 +132,9 @@ import {
   createManagedEvent,
   updateManagedEvent,
   deleteManagedEvent,
+  publishedClaimedOrganizationId,
+  publishedProgramOrganizationId,
+  publishedEventOrganizationId,
 } from "./organization-access.js";
 import {
   acceptAdminQueueItem,
@@ -567,6 +574,16 @@ const application = {
         managedItems[1],
         managedItems[2],
         managedItems[3],
+      );
+    const organizationApiItem = url.pathname.match(
+      /^\/api\/(programs|events)(?:\/([a-z0-9-]{1,80}))?$/i,
+    );
+    if (organizationApiItem && request.method !== "GET")
+      return handleOrganizationApiWrite(
+        request,
+        env,
+        organizationApiItem[1].toLowerCase(),
+        organizationApiItem[2] || "",
       );
 
     if (url.pathname === "/api/location") {
@@ -2370,6 +2387,146 @@ async function handleManagedOrganizationItems(
     }
     console.error("managed organization item failed", {
       kind,
+      reason: reason || "unknown",
+    });
+    return json(
+      { ok: false, error: "Could not save right now. Please try again." },
+      503,
+      ORGANIZATION_AUTH_CACHE,
+    );
+  }
+}
+
+async function handleOrganizationApiWrite(request, env, kind, itemId) {
+  if (
+    (request.method === "POST" && itemId) ||
+    (!itemId && request.method !== "POST") ||
+    (itemId && !["PATCH", "PUT"].includes(request.method))
+  )
+    return json(
+      { ok: false, error: "Method not allowed" },
+      405,
+      ORGANIZATION_AUTH_CACHE,
+    );
+
+  const { session, available } = await authorizedOrganizationDashboardSession(
+    request,
+    env,
+  );
+  if (!session)
+    return json(
+      { ok: false, error: "A signed-in organization session is required." },
+      401,
+      ORGANIZATION_AUTH_CACHE,
+    );
+  if (!available) return organizationDashboardUnavailable();
+
+  if (
+    !(request.headers.get("Content-Type") || "")
+      .toLowerCase()
+      .includes("application/json")
+  )
+    return json(
+      { ok: false, error: "Send a JSON request body." },
+      415,
+      ORGANIZATION_AUTH_CACHE,
+    );
+  const data = await readBody(request);
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    return json(
+      { ok: false, error: "Could not read your JSON request." },
+      400,
+      ORGANIZATION_AUTH_CACHE,
+    );
+
+  const operations =
+    kind === "programs"
+      ? {
+          create: createManagedProgram,
+          update: updateManagedProgram,
+          organizationForItem: publishedProgramOrganizationId,
+        }
+      : {
+          create: createManagedEvent,
+          update: updateManagedEvent,
+          organizationForItem: publishedEventOrganizationId,
+        };
+
+  try {
+    if (request.method === "POST") {
+      const organizationId = await publishedClaimedOrganizationId(
+        env.DB,
+        str(data.organization_id),
+        session.email,
+      );
+      if (!organizationId)
+        return json(
+          { ok: false, error: "Published organization not found." },
+          404,
+          ORGANIZATION_AUTH_CACHE,
+        );
+      const item = await operations.create(
+        env.DB,
+        organizationId,
+        session.email,
+        data,
+      );
+      return item
+        ? json({ ok: true, item }, 201, ORGANIZATION_AUTH_CACHE)
+        : json(
+            { ok: false, error: "Published organization not found." },
+            404,
+            ORGANIZATION_AUTH_CACHE,
+          );
+    }
+
+    const organizationId = await operations.organizationForItem(
+      env.DB,
+      itemId,
+      session.email,
+    );
+    if (!organizationId)
+      return json(
+        { ok: false, error: `${kind === "programs" ? "Program" : "Event"} not found.` },
+        404,
+        ORGANIZATION_AUTH_CACHE,
+      );
+    const item = await operations.update(
+      env.DB,
+      organizationId,
+      itemId,
+      session.email,
+      data,
+    );
+    return item
+      ? json({ ok: true, item }, 200, ORGANIZATION_AUTH_CACHE)
+      : json(
+          { ok: false, error: `${kind === "programs" ? "Program" : "Event"} not found.` },
+          404,
+          ORGANIZATION_AUTH_CACHE,
+        );
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "";
+    if (
+      [
+        "name-required",
+        "title-required",
+        "start-invalid",
+        "end-invalid",
+        "website-invalid",
+        "url-invalid",
+        "year-invalid",
+        "sports-invalid",
+      ].includes(reason)
+    )
+      return json(
+        { ok: false, error: "Please check the submitted item details." },
+        422,
+        ORGANIZATION_AUTH_CACHE,
+      );
+    console.error("organization API write failed", {
+      kind,
+      method: request.method,
       reason: reason || "unknown",
     });
     return json(

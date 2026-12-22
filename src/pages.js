@@ -119,6 +119,7 @@ const REDIRECTS = [
 // ("/" is usually served straight from the assets; the Worker answers it the same way.)
 const ROUTES = [
   [/^\/$/, () => ({})],
+  [/^\/api\/?$/, () => ({ ...PAGES.api, noindex: true })],
   [
     /^\/near\/([^/]+)\/?$/,
     (m) => {
@@ -377,6 +378,7 @@ const esc = (s) =>
 // (/api/orgs/<id>) with the page, so nothing waits for anything else.
 const VIEWS = [
   [/^\/$/, "home"],
+  [/^\/api$/, "api"],
   [/^\/near\/[^/]+$/, "near"],
   [/^\/sports$/, "sports"],
   [/^\/sports\/[^/]+$/, "sport"],
