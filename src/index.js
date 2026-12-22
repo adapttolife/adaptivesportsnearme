@@ -274,9 +274,10 @@ const application = {
         403,
       );
     }
-    // Mail plumbing and robots.txt answer before the maintenance and beta gates:
-    // leaving the list, Resend's delivery events, and crawler rules must work
-    // whatever the site is doing (including prelaunch).
+    // Mail plumbing, robots.txt, and security.txt answer before the maintenance
+    // and beta gates: leaving the list, Resend's delivery events, crawler rules,
+    // and security contact info must work whatever the site is doing (including
+    // prelaunch).
     if (url.pathname === "/robots.txt") {
       return text(
         robotsTxt(env),
@@ -284,6 +285,12 @@ const application = {
         "text/plain; charset=utf-8",
         "public, max-age=3600",
       );
+    }
+    if (
+      url.pathname === "/.well-known/security.txt" &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return env.ASSETS.fetch(request);
     }
     if (url.pathname === "/unsubscribe")
       return handleUnsubscribe(request, env, url);
