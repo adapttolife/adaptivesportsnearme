@@ -191,6 +191,12 @@ scripts/pg-to-d1.py    one-time migration: local Postgres → cleaned SQL → D1
 wrangler.json          production deployment, `previews` block (Workers Previews), and local `env.staging`
 ```
 
+**Admin sessions:** an admin session ends 12 hours after sign-in, or after 2 hours without use.
+`admin_sessions.expires_at` is the idle deadline and each use moves it forward. Sign out revokes that
+session; sign out everywhere (`/api/admin-auth/signout-everywhere`) revokes every session for that email.
+adapttolife.org/admin writes to the same table with its own, longer expiry; this Worker honors those rows
+and never shortens them.
+
 **Data plane:** staging and the dedicated preview retain `asnm-db-staging` for
 both `DB` and `INTAKE`. Production uses `asnm-db` and `atl-intake`. Staging and
 preview use the live Resend team, but send mail and touch the newsletter list
@@ -206,6 +212,23 @@ The direct writes are two evidence columns, both set by validate:
 `last_ok_at` (liveness evidence, feeds the freshness score — half-life 45 days, computed in
 the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.js` header.
 
+**Visiting organizations' websites (F-017).** `website_url` can come from anyone, so
+`src/lane-utils.js` puts these limits on every request the lanes make:
+
+- Only organizations a person let in: public, verified, or with a claim email. A draft from the
+  public form is never fetched until an admin accepts it.
+- Every URL is checked again right before the request (stored, redirected to, or found on a page):
+  http or https, a public hostname, no IP addresses, the default port, 500 characters at most.
+- Redirects stay on the organization's own registrable domain, 3 at most. A site that now
+  redirects to another domain is recorded in `link_checks` (`ok = 0`, with where it goes in
+  `detail`) and is not proposed as dead. Its `last_ok_at` stops moving until someone updates the link.
+- At most 40 requests a run and 8 an organization. Enrich and classify each visit an organization at
+  most once every 24 hours; validate at most once every 7 days.
+
+Text read off a website carries `"unverified": true` and the label "From the organization's website,
+unverified" in the proposal's `evidence`. Any screen that shows proposals must print
+`scrapedLabel(lane, evidence)`, and nothing may approve a proposal without a person.
+
 **Environments:**
 
 | | prod (`adaptivesportsnearme`) | staging preview (`adaptivesportsnearme`) |
@@ -213,7 +236,7 @@ the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.
 | URL | adaptivesportsnearme.com | staging-adaptivesportsnearme.adapt-to-life.workers.dev |
 | Gate | `PRELAUNCH=true` (beta testers only, during the beta) | `PRELAUNCH=false` (full directory) |
 | D1 | asnm-db + atl-intake | asnm-db-staging (DB + INTAKE) |
-| Crons | validate every 2h / dispatch hourly | None (HTTP-only entrypoint) |
+| Crons | Paused since 2026-11-10 (#145). When on: validate every 2h / dispatch hourly | None (HTTP-only entrypoint) |
 | Deploys from | `main`, explicit, locked | `staging` |
 
 **Branch model (Fall 2026):**
@@ -304,6 +327,15 @@ Build variables and local `.dev.vars` files are not runtime secrets. No database
 by a preview deploy; newsletter and program-submission capture require `db/intake-schema.sql` in
 the staging database. The existing `asnm-gate` config is a separate production signup route and is
 not part of the staging preview setup.
+
+**`asnm-gate` is deployed by hand.** No build deploys it, so merging to `staging` or `main` does not
+change it. It answers only on the `/api/subscribe*` routes in `wrangler.gate.json`, with `workers_dev`
+and `preview_urls` off. From a checkout that has the change:
+
+- `npx wrangler@4 triggers deploy --config wrangler.gate.json` applies only the routes, the cron,
+  `workers_dev` and `preview_urls`. It uploads no code, variables or secrets.
+- `npx wrangler@4 deploy --config wrangler.gate.json` does that and also ships the checkout's code,
+  variables and bindings. Secrets stay as they are; plain variables set only in the dashboard are removed.
 
 ### Custom-domain staging previews
 
@@ -467,12 +499,12 @@ is a separate Worker with no previews: `npx wrangler secret put NAME --config wr
 
 ## Maintaining the data
 
-- Cron lanes run on their own; results land in `pipeline_runs`, evidence in `link_checks`,
+- Cron lanes are paused (`triggers.crons` is `[]` in `wrangler.json`, #145). When on, results land in `pipeline_runs`, evidence in `link_checks`,
   proposals in `review_queue`. There is no screen to approve those proposals since the old
   `/api/admin/*` API was removed, so they accumulate until a replacement ships.
 - Review user submissions in `/admin`; admins sign in with an `@adaptivesportsnearme.com`
   or `@faisaln.com` passwordless link.
-- Cron lanes run on schedule; the retired bearer-key API no longer exposes manual lane triggers.
+- The retired bearer-key API no longer exposes manual lane triggers.
 - Re-seed from Postgres: `scripts/pg-to-d1.py --out out/d1-seed.sql`, then
   `cfrun wrangler d1 execute asnm-db-staging --remote --file out/d1-seed.sql -y`.
 

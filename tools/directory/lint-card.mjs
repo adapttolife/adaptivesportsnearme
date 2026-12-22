@@ -13,6 +13,9 @@ if (!file) {
   process.exit(1);
 }
 const card = JSON.parse(readFileSync(resolve(file), "utf8"));
+const scraped = (card.fills || []).filter((f) => f.unverified);
+if (scraped.length)
+  console.log(`${scraped.length} fills: ${scraped[0].unverified}`);
 const errors = lintCard(card);
 if (errors.length) {
   console.error(`lint-card: ${errors.length} problem(s)`);

@@ -7,7 +7,17 @@
 // the taxonomy row's icon_key (may be null) — never an unknown icon key, so
 // classification can never break card imagery.
 
-import { pendingOrgIds, proposeStmt, fetchText } from "../lane-utils.js";
+import {
+  pendingOrgIds,
+  proposeStmt,
+  fetchText,
+  fetchBudget,
+  linkCheckStmt,
+  notVisitedBy,
+  visitCutoff,
+  REVIEWED_ORG,
+  SCRAPED_EVIDENCE,
+} from "../lane-utils.js";
 import { GAZETTEER } from "../../data/gazetteer.js";
 
 const CLASSIFY_BATCH = 15; // fetching lane since v2 (page classification) — budget like enrich
@@ -82,16 +92,17 @@ export function classifyPage(html, gazetteer) {
   return { sports, hits, confidence: 0.7 };
 }
 
-// Subrequest budget: 15 orgs x at most 1 fetch + 3 D1 calls = 18 < 50. The page fetch
-// happens only when name/description found nothing — the common case in the real data.
+// 15 orgs x at most 1 page, inside fetchBudget. The page fetch happens only when
+// name/description found nothing — the common case in the real data.
 export async function classifyLane({ db, cursor }) {
   const { results: orgs } = await db
     .prepare(
       `SELECT id, name, description, website_url, sport, sport_key, sports_json FROM organizations
-     WHERE status = 'active' AND (sport IS NULL OR sport = 'Multi-Sport') AND id > ?
+     WHERE status = 'active' AND (sport IS NULL OR sport = 'Multi-Sport') AND ${REVIEWED_ORG}
+       AND ${notVisitedBy("classify")} AND id > ?
      ORDER BY id LIMIT ?`,
     )
-    .bind(cursor, CLASSIFY_BATCH)
+    .bind(visitCutoff(), cursor, CLASSIFY_BATCH)
     .all();
   if (!orgs.length)
     return {
@@ -108,22 +119,38 @@ export async function classifyLane({ db, cursor }) {
   );
   const now = new Date().toISOString();
   const stmts = [];
+  const budget = fetchBudget();
   let flagged = 0,
+    processed = 0,
+    lastId = cursor,
     noSignal = 0,
-    fatal = false;
+    stopped = false;
+  const done = (org) => {
+    processed++;
+    lastId = org.id;
+  };
   for (const org of orgs) {
-    if (pending.has(org.id)) continue; // don't re-propose while one awaits review
+    if (pending.has(org.id)) {
+      done(org);
+      continue; // don't re-propose while one awaits review
+    }
 
     let result = classifyOrg(org, GAZETTEER);
+    let fromPage = false;
     // Fetch the homepage only when name/description alone found nothing AND a site exists.
     if (!result && org.website_url) {
-      const page = await fetchText(org.website_url);
-      if (page?.fatal) {
-        fatal = true;
+      const page = budget.startOrg()
+        ? await fetchText(org.website_url, { budget })
+        : { fatal: true };
+      if (page.fatal) {
+        stopped = true;
         break;
-      } // budget: stop, record nothing false
-      if (page) result = classifyPage(page.text, GAZETTEER);
+      } // budget/platform limit: stop, record nothing false
+      stmts.push(linkCheckStmt(db, org, "classify", page, now));
+      if (page.ok) result = classifyPage(page.text, GAZETTEER);
+      fromPage = !!result;
     }
+    done(org);
     if (!result) {
       noSignal++;
       continue;
@@ -147,10 +174,8 @@ export async function classifyLane({ db, cursor }) {
           },
         },
         {
+          ...(fromPage ? { ...SCRAPED_EVIDENCE, url: org.website_url } : {}),
           hits: result.hits,
-          url: result.hits.some((h) => h.field === "page")
-            ? org.website_url
-            : undefined,
           method: "gazetteer v2",
         },
         result.confidence,
@@ -160,11 +185,11 @@ export async function classifyLane({ db, cursor }) {
   }
   if (stmts.length) await db.batch(stmts);
   return {
-    cursor: orgs[orgs.length - 1].id,
-    processed: orgs.length,
+    cursor: lastId,
+    processed,
     flagged,
-    detail: fatal
-      ? "stopped early: subrequest limit"
+    detail: stopped
+      ? "stopped early: request limit"
       : noSignal
         ? `${noSignal} without classifiable signal`
         : null,
