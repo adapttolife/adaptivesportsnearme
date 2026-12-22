@@ -88,6 +88,15 @@ test("staging previews and configs target the same Worker with isolated database
   assert.equal(app.name, "adaptivesportsnearme");
   assert.equal(gateConfig.name, "asnm-gate");
   assert.equal(gateConfig.main, "src/signup-gate.js");
+  // The gate is production only: it answers on its two zone routes and its cron,
+  // never on workers.dev or a version preview URL. Keep both flags written out
+  // rather than relying on a default.
+  assert.equal(gateConfig.workers_dev, false);
+  assert.equal(gateConfig.preview_urls, false);
+  assert.deepEqual(
+    gateConfig.routes.map((route) => route.pattern),
+    ["adaptivesportsnearme.com/api/subscribe*", "www.adaptivesportsnearme.com/api/subscribe*"],
+  );
   assert.equal(app.previews.vars.MAIL_TRANSPORT, "resend");
   assert.equal(preview.vars.MAIL_TRANSPORT, "resend");
   assert.equal(gateConfig.vars.MAIL_TRANSPORT, "resend");

@@ -311,6 +311,15 @@ by a preview deploy; newsletter and program-submission capture require `db/intak
 the staging database. The existing `asnm-gate` config is a separate production signup route and is
 not part of the staging preview setup.
 
+**`asnm-gate` is deployed by hand.** No build deploys it, so merging to `staging` or `main` does not
+change it. It answers only on the `/api/subscribe*` routes in `wrangler.gate.json`, with `workers_dev`
+and `preview_urls` off. From a checkout that has the change:
+
+- `npx wrangler@4 triggers deploy --config wrangler.gate.json` applies only the routes, the cron,
+  `workers_dev` and `preview_urls`. It uploads no code, variables or secrets.
+- `npx wrangler@4 deploy --config wrangler.gate.json` does that and also ships the checkout's code,
+  variables and bindings. Secrets stay as they are; plain variables set only in the dashboard are removed.
+
 ### Custom-domain staging previews
 
 The custom-domain tester is https://staging.adaptivesportsnearme.com, backed by
