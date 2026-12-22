@@ -22,7 +22,12 @@ import {
 } from "./description-contract.js";
 
 export const ADMIN_COOKIE_NAME = "asnm_admin";
-const SESSION_SECONDS = 60 * 60 * 24 * 5;
+// An admin session ends 12 hours after sign-in, or sooner after 2 hours without use.
+const SESSION_SECONDS = 60 * 60 * 12;
+const IDLE_SECONDS = 60 * 60 * 2;
+// Move the idle deadline only when it gains this much, so a busy admin costs
+// one write every few minutes instead of one per request.
+const EXTEND_STEP_SECONDS = 60 * 5;
 const TOKEN_MINUTES = 15;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATE_NAMES = {
@@ -172,25 +177,81 @@ export async function createAdminSession(db, email, secret) {
     .prepare(
       `INSERT INTO admin_sessions (id, email, expires_at, created_at) VALUES (?, ?, ?, ?)`,
     )
-    .bind(id, email, future(SESSION_SECONDS), now())
+    .bind(id, email, future(IDLE_SECONDS), now())
     .run();
   return { id, signature: await signProfileId(id, secret) };
 }
 
-export async function readAdminSession(request, db, secret) {
+// The session id in a correctly signed admin cookie, whatever state its row is in.
+async function signedAdminSessionId(request, secret) {
   const id = await verifyProfileCookie(
     parseCookieHeader(request.headers.get("Cookie"), ADMIN_COOKIE_NAME),
     secret,
   );
-  if (!id || !ID_RE.test(id)) return null;
+  return id && ID_RE.test(id) ? id : null;
+}
+
+export async function readAdminSession(request, db, secret) {
+  const id = await signedAdminSessionId(request, secret);
+  if (!id) return null;
   const row = await db
     .prepare(
-      `SELECT email FROM admin_sessions WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`,
+      `SELECT email, expires_at, created_at FROM admin_sessions WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`,
     )
     .bind(id, now())
     .first();
   const email = isAdminEmail(row?.email);
-  return email ? { id, email } : null;
+  if (!email) return null;
+  await extendAdminSession(db, id, row);
+  return { id, email };
+}
+
+// expires_at is the idle deadline: each use moves it to 2 hours from now, never past
+// 12 hours from sign-in and never earlier. adapttolife.org/admin writes longer rows
+// into this same table and applies its own expiry, so those rows stay as they are.
+async function extendAdminSession(db, id, row) {
+  const deadline = Math.min(
+    Date.now() + IDLE_SECONDS * 1000,
+    Date.parse(row.created_at) + SESSION_SECONDS * 1000,
+  );
+  if (!(deadline - Date.parse(row.expires_at) >= EXTEND_STEP_SECONDS * 1000))
+    return;
+  const expiresAt = new Date(deadline).toISOString();
+  try {
+    await db
+      .prepare(
+        `UPDATE admin_sessions SET expires_at = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND expires_at < ?`,
+      )
+      .bind(expiresAt, id, now(), expiresAt)
+      .run();
+  } catch (err) {
+    // The session is still valid; it just keeps its earlier deadline.
+    console.error("admin session extend failed", {
+      reason: err instanceof Error ? err.message : "unknown",
+    });
+  }
+}
+
+/** Revoke the session this request's admin cookie names, if the cookie is genuine. */
+export async function revokeAdminSession(request, db, secret) {
+  const id = await signedAdminSessionId(request, secret);
+  if (!id) return;
+  await db
+    .prepare(
+      `UPDATE admin_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
+    )
+    .bind(now(), id)
+    .run();
+}
+
+/** Revoke every admin session for this email, on every device and on adapttolife.org/admin. */
+export async function revokeAdminSessions(db, email) {
+  await db
+    .prepare(
+      `UPDATE admin_sessions SET revoked_at = ? WHERE email = ? COLLATE NOCASE AND revoked_at IS NULL`,
+    )
+    .bind(now(), email)
+    .run();
 }
 
 const ENTITY = {

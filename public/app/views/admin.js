@@ -222,7 +222,7 @@ function home(email, queueCount = 0, totals = {}, feedbackCounts = null) {
     title: site(PAGES.admin.title),
     description: PAGES.admin.description,
     railActive: "",
-    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Signed in as ${esc(email)}.</p></div><div class="adm-grid"><a class="adm-kind long" href="/admin/queue"><span>${esc(queueLabel)}</span>${A.icon("arrow-right", 20)}</a>${KINDS.map((kind) => `<a class="adm-kind" href="/admin/${kind}"><span>${esc(`${LABEL[kind]} (${Number(totals[kind]) || 0})`)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}<a class="adm-kind long" href="/admin/feedback"><span>${esc(feedbackHomeLabel(feedbackCounts))}</span>${A.icon("arrow-right", 20)}</a><a class="adm-kind long" href="/admin/beta-testers"><span>Beta testers</span>${A.icon("arrow-right", 20)}</a></div><div class="btns"><button class="adm-signout btn btn--line" type="button">Sign out</button></div></section>`,
+    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Signed in as ${esc(email)}.</p></div><div class="adm-grid"><a class="adm-kind long" href="/admin/queue"><span>${esc(queueLabel)}</span>${A.icon("arrow-right", 20)}</a>${KINDS.map((kind) => `<a class="adm-kind" href="/admin/${kind}"><span>${esc(`${LABEL[kind]} (${Number(totals[kind]) || 0})`)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}<a class="adm-kind long" href="/admin/feedback"><span>${esc(feedbackHomeLabel(feedbackCounts))}</span>${A.icon("arrow-right", 20)}</a><a class="adm-kind long" href="/admin/beta-testers"><span>Beta testers</span>${A.icon("arrow-right", 20)}</a></div><div class="btns"><button class="adm-signout btn btn--line" type="button">Sign out</button><button class="adm-signout-everywhere btn btn--line" type="button">Sign out everywhere</button></div><p class="adm-status" role="status" aria-live="polite"></p></section>`,
   };
 }
 function betaTesters(items) {
@@ -1360,18 +1360,41 @@ function mountBlogTools(root) {
     root.removeEventListener("click", onTool);
   };
 }
+function mountSignout(root) {
+  const offs = [];
+  const wire = (selector, endpoint) => {
+    const button = root.querySelector(selector);
+    if (!button) return;
+    const leave = async () => {
+      const status = root.querySelector(".adm-status");
+      button.disabled = true;
+      if (status) status.textContent = "Signing out…";
+      try {
+        const { result, body } = await api(endpoint, { method: "POST" });
+        // 401: the session had already ended, so there is nothing left to sign out of.
+        if (result.status !== 401 && (!result.ok || !body.ok))
+          throw new Error("Sign-out failed.");
+        A.nav("/admin", { replace: true, force: true });
+      } catch {
+        if (status)
+          status.textContent = "We couldn't sign you out. Please try again.";
+        button.disabled = false;
+      }
+    };
+    button.addEventListener("click", leave);
+    offs.push(() => button.removeEventListener("click", leave));
+  };
+  wire(".adm-signout", "/api/admin-auth/signout");
+  wire(".adm-signout-everywhere", "/api/admin-auth/signout-everywhere");
+  return () => offs.forEach((off) => off());
+}
 export function mount(root) {
   const offFeedback = mountFeedback(root);
   const offBeta = mountBetaTesters(root);
   const offBlog = mountBlogTools(root);
   const offSearch = mountListSearch(root);
   const offNote = mountNote(root);
-  const signout = root.querySelector(".adm-signout");
-  const leave = async () => {
-    await fetch("/api/admin-auth/signout", { method: "POST" });
-    A.nav("/admin", { replace: true });
-  };
-  if (signout) signout.addEventListener("click", leave);
+  const offSignout = mountSignout(root);
   const accept = root.querySelector(".adm-accept");
   if (accept)
     accept.addEventListener("click", async () => {
@@ -1418,7 +1441,7 @@ export function mount(root) {
       offBlog();
       offSearch();
       loginForm.removeEventListener("submit", submit);
-      if (signout) signout.removeEventListener("click", leave);
+      offSignout();
     };
   }
   const form = root.querySelector(".adm-form");
@@ -1463,7 +1486,7 @@ export function mount(root) {
       sportControls();
       form.removeEventListener("submit", submit);
       offNote();
-      if (signout) signout.removeEventListener("click", leave);
+      offSignout();
     };
   }
   return () => {
@@ -1472,6 +1495,6 @@ export function mount(root) {
     offBlog();
     offSearch();
     offAll();
-    if (signout) signout.removeEventListener("click", leave);
+    offSignout();
   };
 }
