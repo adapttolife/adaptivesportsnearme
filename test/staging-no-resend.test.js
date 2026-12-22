@@ -188,13 +188,13 @@ for (const [path, body] of SIGN_IN) {
 
   test(`on production without the email sending key, ${path} still logs console.error`, async (t) => {
     const seen = captureLogs(t);
-    watchFetch(t);
-    const x = preview(t, { ENV_NAME: "production" });
+    watchFetch(t, () => Response.json({ success: true }));
+    const x = preview(t, { ENV_NAME: "production", TURNSTILE_SECRET_KEY: "ts-secret" });
     const response = await prodWorker.fetch(
       new Request("https://adaptivesportsnearme.com" + path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, cf_token: "token" }),
       }),
       x.env,
       { waitUntil() {} },
@@ -208,15 +208,16 @@ for (const [path, body] of SIGN_IN) {
 test("on staging, unexpected non-mail errors during sign-in still log console.error", async (t) => {
   const seen = captureLogs(t);
   const brokenDb = {
-    prepare() {
+    prepare(sql) {
       return {
         bind() {
           return this;
         },
         async first() {
-          return null;
+          return sql.includes("rate_limits") ? { taken: 1 } : null; // under the limits
         },
         async run() {
+          if (sql.includes("rate_limits")) return {}; // the limiter's occasional cleanup
           throw new Error("D1 write failed");
         },
       };

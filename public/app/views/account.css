@@ -33,6 +33,16 @@
   margin-top: 16px;
 }
 
+/* The spam check's box holds its 16px gap before it loads, so the button never moves. */
+.v-account .account-login .ts-box {
+  display: block;
+  margin-top: 8px;
+}
+
+.v-account .account-login .btn {
+  margin-top: 8px;
+}
+
 .v-account .account-status {
   min-height: 1.5em;
   color: var(--graphite);
