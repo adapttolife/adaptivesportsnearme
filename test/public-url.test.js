@@ -90,6 +90,9 @@ test("registrable domains group an organization's own names and split shared hos
   assert.ok(!sameSite("https://example.org/", "https://notexample.org/"));
   assert.ok(!sameSite("https://a.wixsite.com/", "https://b.wixsite.com/"));
   assert.ok(!sameSite("https://a.co.uk/", "https://b.co.uk/"));
+  assert.ok(
+    !sameSite("https://a.uc.r.appspot.com/", "https://b.uc.r.appspot.com/"),
+  );
   assert.ok(!sameSite("https://evil.org../", "https://victim.org../"));
   assert.ok(!sameSite("file:///etc/passwd", "file:///etc/hosts"));
 });

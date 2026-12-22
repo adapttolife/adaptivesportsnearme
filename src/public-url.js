@@ -118,7 +118,6 @@ const SHARED_HOSTS = [
   "pages.dev",
   "workers.dev",
   "trycloudflare.com",
-  "ngrok.io",
   "ngrok.app",
   "ngrok-free.app",
   "herokuapp.com",
@@ -126,8 +125,6 @@ const SHARED_HOSTS = [
   "fly.dev",
   "web.app",
   "firebaseapp.com",
-  "appspot.com",
-  "azurewebsites.net",
 ];
 // Hosts where the customer's name can sit at any depth: only the exact same host is one site.
 const EXACT_HOSTS = [
@@ -136,6 +133,9 @@ const EXACT_HOSTS = [
   "r2.dev",
   "cloudfront.net",
   "amazonaws.com",
+  "appspot.com",
+  "azurewebsites.net",
+  "ngrok.io",
   "windows.net",
   "azurestaticapps.net",
 ];
