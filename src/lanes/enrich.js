@@ -4,9 +4,19 @@
 // Confidence is tiered by extraction method (JSON-LD > mailto:/tel: link > text regex)
 // and, when a proposal spans multiple fields pulled from different tiers, reflects the
 // WEAKEST tier used so the reviewer never sees a stronger confidence than the shakiest
-// fact backing it.
+// fact backing it. Everything proposed here is the website's own word, so it is labelled unverified.
 
-import { pendingOrgIds, proposeStmt, fetchText } from "../lane-utils.js";
+import {
+  pendingOrgIds,
+  proposeStmt,
+  fetchText,
+  fetchBudget,
+  linkCheckStmt,
+  visitCutoff,
+  NOT_RECENTLY_VISITED,
+  REVIEWED_ORG,
+  SCRAPED_EVIDENCE,
+} from "../lane-utils.js";
 import {
   extractJsonLd,
   extractEmails,
@@ -15,8 +25,8 @@ import {
   extractContactLinks,
 } from "../extract.js";
 
-// Subrequest budget: 15 orgs x up to 2 fetches (homepage + optional contact page) + 3 D1
-// calls (select, pendingOrgIds, batch) = 33 < 50 (Workers' per-invocation subrequest cap).
+// 15 orgs x up to 2 pages (homepage + optional contact page). Redirects count too, so fetchBudget
+// ends the run early when they add up; the cursor then resumes at the first org it didn't reach.
 const BATCH = 15;
 
 const CONFIDENCE = { jsonld: 0.8, links: 0.7, regex: 0.6 };
@@ -140,12 +150,13 @@ export async function enrichLane({ db, cursor }) {
   const { results: orgs } = await db
     .prepare(
       `SELECT id, name, website_url, email, phone, city, state, zip FROM organizations
-     WHERE website_url IS NOT NULL AND status = 'active'
+     WHERE website_url IS NOT NULL AND status = 'active' AND ${REVIEWED_ORG}
+       AND ${NOT_RECENTLY_VISITED}
        AND (email IS NULL OR phone IS NULL OR state IS NULL OR city IS NULL)
        AND id > ?
      ORDER BY id LIMIT ?`,
     )
-    .bind(cursor, BATCH)
+    .bind(visitCutoff(), cursor, BATCH)
     .all();
   if (!orgs.length)
     return {
@@ -162,24 +173,48 @@ export async function enrichLane({ db, cursor }) {
   );
   const now = new Date().toISOString();
   const stmts = [];
-  let flagged = 0;
+  const budget = fetchBudget();
+  let flagged = 0,
+    processed = 0,
+    lastId = cursor,
+    stopped = false;
+  const done = (org) => {
+    processed++;
+    lastId = org.id;
+  };
   for (const org of orgs) {
-    if (pending.has(org.id)) continue; // don't re-scrape while a proposal awaits review
+    if (pending.has(org.id)) {
+      done(org);
+      continue; // don't re-scrape while a proposal awaits review
+    }
 
-    const home = await fetchText(org.website_url);
-    if (home?.fatal) break; // subrequest budget: stop, record nothing false
-    if (!home) continue;
+    const home = budget.startOrg()
+      ? await fetchText(org.website_url, { budget })
+      : { fatal: true };
+    if (home.fatal) {
+      stopped = true;
+      break;
+    } // budget/platform limit: stop, record nothing false
+    stmts.push(linkCheckStmt(db, org, "enrich", home, now));
+    done(org);
+    if (!home.ok) continue;
 
-    let picked = extractTiered(home.text, org.website_url);
+    let picked = extractTiered(home.text, home.finalUrl);
     let contactPageUrl = null;
 
     if (!org.email && !picked.email && picked.contactLinks.length) {
       const contactUrl = picked.contactLinks[0];
-      const contact = await fetchText(contactUrl);
-      if (contact?.fatal) break; // subrequest budget: stop, record nothing false
-      if (contact) {
+      const contact = await fetchText(contactUrl, {
+        site: org.website_url,
+        budget,
+      });
+      if (contact.fatal) {
+        stopped = true;
+        break;
+      } // platform limit: stop, record nothing false
+      if (contact.ok) {
         contactPageUrl = contactUrl;
-        const fromContact = extractTiered(contact.text, contactUrl);
+        const fromContact = extractTiered(contact.text, contact.finalUrl);
         // Homepage values win ties — only fall back to the contact page per field.
         picked = {
           email: picked.email ?? fromContact.email,
@@ -230,6 +265,7 @@ export async function enrichLane({ db, cursor }) {
         "enrich",
         change,
         {
+          ...SCRAPED_EVIDENCE,
           url: org.website_url,
           scanned_at: now,
           method: weakest,
@@ -241,5 +277,10 @@ export async function enrichLane({ db, cursor }) {
     );
   }
   if (stmts.length) await db.batch(stmts);
-  return { cursor: orgs[orgs.length - 1].id, processed: orgs.length, flagged };
+  return {
+    cursor: lastId,
+    processed,
+    flagged,
+    detail: stopped ? "stopped early: request limit" : null,
+  };
 }

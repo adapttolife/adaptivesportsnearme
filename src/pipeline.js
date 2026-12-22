@@ -9,6 +9,9 @@
 //   0 * * * *     -> dispatch (rotates enrich -> classify -> geocode -> resolve so every
 //                    lane stays inside the Workers subrequest budget on its own turn;
 //                    enrich/classify fetch pages; geocode/resolve use local data)
+//
+// Both schedules are paused in wrangler.json since 2026-11-10 (#145, ClickUp F-017). The rules for
+// what a lane may fetch are in src/lane-utils.js.
 
 import { validateLane } from "./lanes/validate.js";
 import { enrichLane } from "./lanes/enrich.js";

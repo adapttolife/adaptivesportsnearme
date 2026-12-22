@@ -2,9 +2,19 @@
 // (never-checked first), so re-check pressure follows staleness instead of id order and
 // a dead site is not re-hammered every cycle. Stamps last_checked_at on every org it
 // probes (success or failure) and last_ok_at on success — the pipeline's two documented
-// direct writes. Failures propose status active->inactive into review_queue.
+// direct writes. Failures propose status active->inactive into review_queue. A visit our own rules
+// stopped (say, a redirect to another domain) is recorded but proposes nothing: it isn't a dead link.
 
-import { pendingOrgIds, proposeStmt, checkUrl } from "../lane-utils.js";
+import {
+  pendingOrgIds,
+  proposeStmt,
+  checkUrl,
+  fetchBudget,
+  linkCheckStmt,
+  visitCutoff,
+  NOT_RECENTLY_VISITED,
+  REVIEWED_ORG,
+} from "../lane-utils.js";
 
 const VALIDATE_BATCH = 15;
 
@@ -13,11 +23,12 @@ export async function validateLane({ db }) {
   const { results: orgs } = await db
     .prepare(
       `SELECT id, name, website_url FROM organizations
-     WHERE website_url IS NOT NULL AND status = 'active'
+     WHERE website_url IS NOT NULL AND status = 'active' AND ${REVIEWED_ORG}
+       AND ${NOT_RECENTLY_VISITED}
        AND (last_checked_at IS NULL OR last_checked_at <= ?)
      ORDER BY (last_checked_at IS NOT NULL), last_checked_at ASC, id LIMIT ?`,
     )
-    .bind(cutoff, VALIDATE_BATCH)
+    .bind(visitCutoff(), cutoff, VALIDATE_BATCH)
     .all();
   if (!orgs.length)
     return { cursor: "", processed: 0, flagged: 0, detail: "no candidates" };
@@ -29,33 +40,24 @@ export async function validateLane({ db }) {
   );
   const now = new Date().toISOString();
   const stmts = [];
+  const budget = fetchBudget();
   let flagged = 0,
     processed = 0,
+    blocked = 0,
     lastId = "",
-    fatal = false;
+    stopped = false;
   for (const org of orgs) {
-    const check = await checkUrl(org.website_url);
+    const check = budget.startOrg()
+      ? await checkUrl(org.website_url, { budget })
+      : { fatal: true };
     if (check.fatal) {
-      fatal = true;
+      stopped = true;
       break;
     } // budget/platform limit: record nothing false
     processed++;
     lastId = org.id;
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO link_checks (organization_id, url, ok, http_status, detail, lane, checked_at)
-       VALUES (?, ?, ?, ?, ?, 'validate', ?)`,
-        )
-        .bind(
-          org.id,
-          org.website_url,
-          check.ok ? 1 : 0,
-          check.status,
-          check.detail,
-          now,
-        ),
-    );
+    stmts.push(linkCheckStmt(db, org, "validate", check, now));
+    if (check.blocked) blocked++;
     if (check.ok) {
       stmts.push(
         db
@@ -71,7 +73,7 @@ export async function validateLane({ db }) {
           .bind(now, org.id),
       );
     }
-    if (!check.ok && !pending.has(org.id)) {
+    if (!check.ok && !check.blocked && !pending.has(org.id)) {
       flagged++;
       stmts.push(
         proposeStmt(
@@ -96,6 +98,12 @@ export async function validateLane({ db }) {
     cursor: lastId,
     processed,
     flagged,
-    detail: fatal ? "stopped early: subrequest limit" : null,
+    detail:
+      [
+        stopped && "stopped early: request limit",
+        blocked && `${blocked} not followed (see link_checks.detail)`,
+      ]
+        .filter(Boolean)
+        .join("; ") || null,
   };
 }

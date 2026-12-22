@@ -202,6 +202,23 @@ changes into `review_queue`; a human approves them before anything touches `orga
 The old approve screen (`src/admin.js`, `/api/admin/*`) was removed in October 2026, and
 nothing replaces it yet: `/admin` today reviews user submissions, not lane proposals. Until a
 replacement ships, nothing can approve `review_queue` proposals, so they pile up as `pending`.
+**Visiting organizations' websites (F-017).** `website_url` can come from anyone, so
+`src/lane-utils.js` puts these limits on every request the lanes make:
+
+- Only organizations a person let in: public, verified, or with a claim email. A draft from the
+  public form is never fetched until an admin accepts it.
+- Every URL is checked again right before the request (stored, redirected to, or found on a page):
+  http or https, a public hostname, no IP addresses, the default port, 500 characters at most.
+- Redirects stay on the organization's own registrable domain, 3 at most. A site that now
+  redirects to another domain is recorded in `link_checks` (`ok = 0`, with where it goes in
+  `detail`) and is not proposed as dead. Its `last_ok_at` stops moving until someone updates the link.
+- At most 40 requests a run and 8 an organization, and one visit per organization every 24 hours
+  across all lanes.
+
+Text read off a website carries `"unverified": true` and the label "From the organization's website,
+unverified" in the proposal's `evidence`. Any screen that shows proposals must print
+`scrapedLabel(lane, evidence)`, and nothing may approve a proposal without a person.
+
 The direct writes are two evidence columns, both set by validate:
 `last_ok_at` (liveness evidence, feeds the freshness score — half-life 45 days, computed in
 the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.js` header.
@@ -213,7 +230,7 @@ the Worker) and `last_checked_at` (stale-first ordering). See the `src/pipeline.
 | URL | adaptivesportsnearme.com | staging-adaptivesportsnearme.adapt-to-life.workers.dev |
 | Gate | `PRELAUNCH=true` (beta testers only, during the beta) | `PRELAUNCH=false` (full directory) |
 | D1 | asnm-db + atl-intake | asnm-db-staging (DB + INTAKE) |
-| Crons | validate every 2h / dispatch hourly | None (HTTP-only entrypoint) |
+| Crons | Paused since 2026-11-10 (#145). When on: validate every 2h / dispatch hourly | None (HTTP-only entrypoint) |
 | Deploys from | `main`, explicit, locked | `staging` |
 
 **Branch model (Fall 2026):**
@@ -467,12 +484,12 @@ is a separate Worker with no previews: `npx wrangler secret put NAME --config wr
 
 ## Maintaining the data
 
-- Cron lanes run on their own; results land in `pipeline_runs`, evidence in `link_checks`,
+- Cron lanes are paused (`triggers.crons` is `[]` in `wrangler.json`, #145). When on, results land in `pipeline_runs`, evidence in `link_checks`,
   proposals in `review_queue`. There is no screen to approve those proposals since the old
   `/api/admin/*` API was removed, so they accumulate until a replacement ships.
 - Review user submissions in `/admin`; admins sign in with an `@adaptivesportsnearme.com`
   or `@faisaln.com` passwordless link.
-- Cron lanes run on schedule; the retired bearer-key API no longer exposes manual lane triggers.
+- The retired bearer-key API no longer exposes manual lane triggers.
 - Re-seed from Postgres: `scripts/pg-to-d1.py --out out/d1-seed.sql`, then
   `cfrun wrangler d1 execute asnm-db-staging --remote --file out/d1-seed.sql -y`.
 
