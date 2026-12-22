@@ -142,6 +142,8 @@ import {
   listAdminItems,
   listAdminQueue,
   readAdminSession,
+  revokeAdminSession,
+  revokeAdminSessions,
   saveAdminItem,
   serializeAdminCookie,
   adminOrganizationActivity,
@@ -507,13 +509,12 @@ const application = {
     if (url.pathname === "/api/admin-auth/signout") {
       if (request.method !== "POST")
         return json({ ok: false, error: "Method not allowed" }, 405);
-      return new Response(JSON.stringify({ ok: true }), {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          "Set-Cookie": clearAdminCookie(),
-        },
-      });
+      return handleAdminSignout(request, env);
+    }
+    if (url.pathname === "/api/admin-auth/signout-everywhere") {
+      if (request.method !== "POST")
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      return handleAdminSignoutEverywhere(request, env);
     }
     if (url.pathname === "/api/admin-data/beta-testers")
       return handleAdminBetaTesters(request, env, url);
@@ -3586,6 +3587,58 @@ async function handleAdminSession(request, env) {
       401,
       ADMIN_AUTH_CACHE,
     );
+}
+
+async function handleAdminSignout(request, env) {
+  if (!adminAuthReady(env)) return adminSignoutFailed("not configured");
+  try {
+    await revokeAdminSession(request, env.DB, adminAuthSecret(env));
+    return adminSignoutResponse();
+  } catch (err) {
+    return adminSignoutFailed(err instanceof Error ? err.message : "unknown");
+  }
+}
+
+async function handleAdminSignoutEverywhere(request, env) {
+  if (!adminAuthReady(env)) return adminSignoutFailed("not configured");
+  try {
+    const session = await readAdminSession(
+      request,
+      env.DB,
+      adminAuthSecret(env),
+      { extend: false },
+    );
+    if (!session)
+      return json(
+        {
+          ok: false,
+          error:
+            "Your session has ended. Sign in again, then choose Sign out everywhere.",
+        },
+        401,
+        ADMIN_AUTH_CACHE,
+      );
+    await revokeAdminSessions(env.DB, session.email);
+    return adminSignoutResponse();
+  } catch (err) {
+    return adminSignoutFailed(err instanceof Error ? err.message : "unknown");
+  }
+}
+
+function adminSignoutResponse() {
+  const response = json({ ok: true }, 200, ADMIN_AUTH_CACHE);
+  response.headers.set("Set-Cookie", clearAdminCookie());
+  return response;
+}
+
+// Keep the cookie: the session may still be live, and signing out again needs it.
+function adminSignoutFailed(reason) {
+  console.error("admin sign-out failed", { reason });
+  return json(
+    { ok: false, error: "We couldn't sign you out. Please try again." },
+    503,
+    ADMIN_AUTH_CACHE,
+  );
 }
 
 async function handleAdminData(request, env, url, kind, id) {

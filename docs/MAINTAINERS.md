@@ -191,6 +191,12 @@ scripts/pg-to-d1.py    one-time migration: local Postgres → cleaned SQL → D1
 wrangler.json          production deployment, `previews` block (Workers Previews), and local `env.staging`
 ```
 
+**Admin sessions:** an admin session ends 12 hours after sign-in, or after 2 hours without use.
+`admin_sessions.expires_at` is the idle deadline and each use moves it forward. Sign out revokes that
+session; sign out everywhere (`/api/admin-auth/signout-everywhere`) revokes every session for that email.
+adapttolife.org/admin writes to the same table with its own, longer expiry; this Worker honors those rows
+and never shortens them.
+
 **Data plane:** staging and the dedicated preview retain `asnm-db-staging` for
 both `DB` and `INTAKE`. Production uses `asnm-db` and `atl-intake`. Staging and
 preview use the live Resend team, but send mail and touch the newsletter list
