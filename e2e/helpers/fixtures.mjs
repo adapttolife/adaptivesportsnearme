@@ -9,28 +9,7 @@ import { test as base, expect } from "@playwright/test";
 import { resolveTarget } from "./target.mjs";
 import { installOriginScopedAccess } from "./access.mjs";
 import { installWriteGuard, apiGet } from "./guard.mjs";
-
-const ALLOWED_CONSOLE_URLS = [
-  /\/api\/profile-auth\/session(?:\?|$)/,
-  /\/api\/org-auth\/session(?:\?|$)/,
-  /\/api\/beta-auth\/session(?:\?|$)/,
-  /\/api\/beta-auth\/request-link(?:\?|$)/,
-  /challenges\.cloudflare\.com\/cdn-cgi\/challenge-platform/,
-  /challenges\.cloudflare\.com\/turnstile/,
-];
-
-function isAllowedConsoleError(msg, allowNotFound) {
-  const text = msg.text() || "";
-  const url = msg.location()?.url || "";
-
-  if (ALLOWED_CONSOLE_URLS.some((re) => re.test(url))) return true;
-  if (/Failed to load resource: the server responded with a status of (401|503)/.test(text)) {
-    if (!url || ALLOWED_CONSOLE_URLS.some((re) => re.test(url))) return true;
-  }
-  if (allowNotFound && /status of 404/.test(text)) return true;
-  if (/challenges\.cloudflare\.com/i.test(text)) return true;
-  return false;
-}
+import { isAllowedConsoleError } from "./console-errors.mjs";
 
 const LOCAL_TURNSTILE_STUB = `
 window.turnstile = {

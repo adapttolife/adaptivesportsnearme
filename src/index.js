@@ -11,7 +11,7 @@ import {
 import { intakeInbox, notifyIntake } from "./intake.js";
 import { handleUnsubscribe, setNewsletterTopic } from "./unsubscribe.js";
 import { handleResendEvents } from "./resend-events.js";
-import { mailAllowed } from "./mail-transport.js";
+import { mailAllowed, mailConfigured } from "./mail-transport.js";
 import { recordSendFailure } from "./mail-ledger.js";
 import { signInLinkLimited, SIGN_IN_LIMITED_MESSAGE } from "./signin-limit.js";
 import { renderBetaLandingHtml } from "./beta-landing.js";
@@ -32,6 +32,10 @@ import { renderBetaLandingHtml } from "./beta-landing.js";
 //   GET  /api/listings         -> cached slim snapshot the site's lists and maps load first
 //   GET  /api/directory        -> cached full public snapshot for client filters/maps
 //   GET  /api/programs         -> directory list (sport/state/q + zip/city/lat-lng nearby, paged)
+//   POST /api/programs         -> create a program for the signed-in organization's public listing
+//   PATCH|PUT /api/programs/:id -> update an owned program
+//   POST /api/events           -> create an event for the signed-in organization's public listing
+//   PATCH|PUT /api/events/:id  -> update an owned event
 //   GET  /, /programs/:id, /sports/:key, /states/:st, /grants, /events, ... -> the site's
 //                                 pages: one app shell (public/index.html + public/app/) with
 //                                 each page's own title, description and canonical (src/pages.js)
@@ -128,6 +132,9 @@ import {
   createManagedEvent,
   updateManagedEvent,
   deleteManagedEvent,
+  publishedClaimedOrganizationId,
+  publishedProgramOrganizationId,
+  publishedEventOrganizationId,
 } from "./organization-access.js";
 import {
   acceptAdminQueueItem,
@@ -142,6 +149,8 @@ import {
   listAdminItems,
   listAdminQueue,
   readAdminSession,
+  revokeAdminSession,
+  revokeAdminSessions,
   saveAdminItem,
   serializeAdminCookie,
   adminOrganizationActivity,
@@ -201,6 +210,10 @@ import {
   serializeVoterCookie,
   voterKey,
 } from "./feedback-community.js";
+import {
+  clickupFeedbackConfigured,
+  fileFeedbackToClickup,
+} from "./clickup-feedback.js";
 
 const API_CACHE = "public, max-age=300, stale-while-revalidate=600";
 const FEED_CACHE = "public, max-age=300";
@@ -261,9 +274,10 @@ const application = {
         403,
       );
     }
-    // Mail plumbing and robots.txt answer before the maintenance and beta gates:
-    // leaving the list, Resend's delivery events, and crawler rules must work
-    // whatever the site is doing (including prelaunch).
+    // Mail plumbing, robots.txt, and security.txt answer before the maintenance
+    // and beta gates: leaving the list, Resend's delivery events, crawler rules,
+    // and security contact info must work whatever the site is doing (including
+    // prelaunch).
     if (url.pathname === "/robots.txt") {
       return text(
         robotsTxt(env),
@@ -271,6 +285,12 @@ const application = {
         "text/plain; charset=utf-8",
         "public, max-age=3600",
       );
+    }
+    if (
+      url.pathname === "/.well-known/security.txt" &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return env.ASSETS.fetch(request);
     }
     if (url.pathname === "/unsubscribe")
       return handleUnsubscribe(request, env, url);
@@ -503,13 +523,12 @@ const application = {
     if (url.pathname === "/api/admin-auth/signout") {
       if (request.method !== "POST")
         return json({ ok: false, error: "Method not allowed" }, 405);
-      return new Response(JSON.stringify({ ok: true }), {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          "Set-Cookie": clearAdminCookie(),
-        },
-      });
+      return handleAdminSignout(request, env);
+    }
+    if (url.pathname === "/api/admin-auth/signout-everywhere") {
+      if (request.method !== "POST")
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      return handleAdminSignoutEverywhere(request, env);
     }
     if (url.pathname === "/api/admin-data/beta-testers")
       return handleAdminBetaTesters(request, env, url);
@@ -533,6 +552,11 @@ const application = {
       /^\/api\/admin-data\/queue(?:\/(\d+))?$/i,
     );
     if (adminQueue) return handleAdminQueue(request, env, adminQueue[1]);
+    const adminFeedbackClickup = url.pathname.match(
+      /^\/api\/admin-data\/feedback\/([a-z0-9-]{4,80})\/clickup$/i,
+    );
+    if (adminFeedbackClickup)
+      return handleAdminFeedbackClickup(request, env, adminFeedbackClickup[1]);
     const adminFeedback = url.pathname.match(
       /^\/api\/admin-data\/feedback(?:\/([a-z0-9-]{4,80}))?$/i,
     );
@@ -558,6 +582,16 @@ const application = {
         managedItems[1],
         managedItems[2],
         managedItems[3],
+      );
+    const organizationApiItem = url.pathname.match(
+      /^\/api\/(programs|events)(?:\/([a-z0-9-]{1,80}))?$/i,
+    );
+    if (organizationApiItem && request.method !== "GET")
+      return handleOrganizationApiWrite(
+        request,
+        env,
+        organizationApiItem[1].toLowerCase(),
+        organizationApiItem[2] || "",
       );
 
     if (url.pathname === "/api/location") {
@@ -1563,6 +1597,22 @@ async function handleProfileUpsert(request, env, ctx) {
   return json({ ok: true, id: session.profileId, isNew: false }, 200, PROFILE_CACHE);
 }
 
+function logMailFailure(env, message, err) {
+  const reason = err instanceof Error ? err.message : "unknown";
+  // Staging previews intentionally run with MAIL_TRANSPORT="resend" and no
+  // RESEND_API_KEY (docs/MAINTAINERS.md). Log that expected staging state at
+  // warn level so Workers Real-Time Issues does not fire false alerts, while
+  // keeping console.error for production and for any unexpected staging error.
+  const log =
+    env?.ENV_NAME === "staging" &&
+    env?.MAIL_TRANSPORT === "resend" &&
+    !mailConfigured(env) &&
+    reason === "Mail transport is not configured"
+      ? console.warn
+      : console.error;
+  log(message, { reason });
+}
+
 async function handleProfileLoginRequest(request, env, url) {
   if (!env.DB || !env.PROFILE_SIGNING_KEY)
     return json(
@@ -1595,9 +1645,7 @@ async function handleProfileLoginRequest(request, env, url) {
     );
     return response;
   } catch (err) {
-    console.error("profile login request failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "profile login request failed", err);
     return json(
       {
         ok: false,
@@ -1888,9 +1936,7 @@ async function handleOrganizationLoginRequest(request, env, url) {
     );
     return response;
   } catch (err) {
-    console.error("organization login link failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "organization login link failed", err);
     return json(
       { ok: false, error: "Organization sign-in is temporarily unavailable." },
       503,
@@ -2349,6 +2395,146 @@ async function handleManagedOrganizationItems(
     }
     console.error("managed organization item failed", {
       kind,
+      reason: reason || "unknown",
+    });
+    return json(
+      { ok: false, error: "Could not save right now. Please try again." },
+      503,
+      ORGANIZATION_AUTH_CACHE,
+    );
+  }
+}
+
+async function handleOrganizationApiWrite(request, env, kind, itemId) {
+  if (
+    (request.method === "POST" && itemId) ||
+    (!itemId && request.method !== "POST") ||
+    (itemId && !["PATCH", "PUT"].includes(request.method))
+  )
+    return json(
+      { ok: false, error: "Method not allowed" },
+      405,
+      ORGANIZATION_AUTH_CACHE,
+    );
+
+  const { session, available } = await authorizedOrganizationDashboardSession(
+    request,
+    env,
+  );
+  if (!session)
+    return json(
+      { ok: false, error: "A signed-in organization session is required." },
+      401,
+      ORGANIZATION_AUTH_CACHE,
+    );
+  if (!available) return organizationDashboardUnavailable();
+
+  if (
+    !(request.headers.get("Content-Type") || "")
+      .toLowerCase()
+      .includes("application/json")
+  )
+    return json(
+      { ok: false, error: "Send a JSON request body." },
+      415,
+      ORGANIZATION_AUTH_CACHE,
+    );
+  const data = await readBody(request);
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    return json(
+      { ok: false, error: "Could not read your JSON request." },
+      400,
+      ORGANIZATION_AUTH_CACHE,
+    );
+
+  const operations =
+    kind === "programs"
+      ? {
+          create: createManagedProgram,
+          update: updateManagedProgram,
+          organizationForItem: publishedProgramOrganizationId,
+        }
+      : {
+          create: createManagedEvent,
+          update: updateManagedEvent,
+          organizationForItem: publishedEventOrganizationId,
+        };
+
+  try {
+    if (request.method === "POST") {
+      const organizationId = await publishedClaimedOrganizationId(
+        env.DB,
+        str(data.organization_id),
+        session.email,
+      );
+      if (!organizationId)
+        return json(
+          { ok: false, error: "Published organization not found." },
+          404,
+          ORGANIZATION_AUTH_CACHE,
+        );
+      const item = await operations.create(
+        env.DB,
+        organizationId,
+        session.email,
+        data,
+      );
+      return item
+        ? json({ ok: true, item }, 201, ORGANIZATION_AUTH_CACHE)
+        : json(
+            { ok: false, error: "Published organization not found." },
+            404,
+            ORGANIZATION_AUTH_CACHE,
+          );
+    }
+
+    const organizationId = await operations.organizationForItem(
+      env.DB,
+      itemId,
+      session.email,
+    );
+    if (!organizationId)
+      return json(
+        { ok: false, error: `${kind === "programs" ? "Program" : "Event"} not found.` },
+        404,
+        ORGANIZATION_AUTH_CACHE,
+      );
+    const item = await operations.update(
+      env.DB,
+      organizationId,
+      itemId,
+      session.email,
+      data,
+    );
+    return item
+      ? json({ ok: true, item }, 200, ORGANIZATION_AUTH_CACHE)
+      : json(
+          { ok: false, error: `${kind === "programs" ? "Program" : "Event"} not found.` },
+          404,
+          ORGANIZATION_AUTH_CACHE,
+        );
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "";
+    if (
+      [
+        "name-required",
+        "title-required",
+        "start-invalid",
+        "end-invalid",
+        "website-invalid",
+        "url-invalid",
+        "year-invalid",
+        "sports-invalid",
+      ].includes(reason)
+    )
+      return json(
+        { ok: false, error: "Please check the submitted item details." },
+        422,
+        ORGANIZATION_AUTH_CACHE,
+      );
+    console.error("organization API write failed", {
+      kind,
+      method: request.method,
       reason: reason || "unknown",
     });
     return json(
@@ -3195,9 +3381,7 @@ async function handleBetaLoginRequest(request, env, url) {
     await sendBetaLoginLink(env, email, link.toString());
     return json({ ok: true }, 200, BETA_AUTH_CACHE);
   } catch (err) {
-    console.error("beta login link failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "beta login link failed", err);
     return json(
       {
         ok: false,
@@ -3388,9 +3572,7 @@ async function handleAdminBetaTesters(request, env, url) {
           invitation = sent?.dropped ? "not-sent-outside-production" : "sent";
         } catch (err) {
           invitation = "failed";
-          console.error("beta invitation failed", {
-            reason: err instanceof Error ? err.message : "unknown",
-          });
+          logMailFailure(env, "beta invitation failed", err);
           await recordSendFailure(env, "asnm-beta-invite", item.email, err);
         }
       }
@@ -3499,9 +3681,7 @@ async function handleAdminLoginRequest(request, env, url) {
     );
     return response;
   } catch (err) {
-    console.error("admin login link failed", {
-      reason: err instanceof Error ? err.message : "unknown",
-    });
+    logMailFailure(env, "admin login link failed", err);
     return json(
       { ok: false, error: "Admin sign-in is temporarily unavailable." },
       503,
@@ -3571,6 +3751,58 @@ async function handleAdminSession(request, env) {
       401,
       ADMIN_AUTH_CACHE,
     );
+}
+
+async function handleAdminSignout(request, env) {
+  if (!adminAuthReady(env)) return adminSignoutFailed("not configured");
+  try {
+    await revokeAdminSession(request, env.DB, adminAuthSecret(env));
+    return adminSignoutResponse();
+  } catch (err) {
+    return adminSignoutFailed(err instanceof Error ? err.message : "unknown");
+  }
+}
+
+async function handleAdminSignoutEverywhere(request, env) {
+  if (!adminAuthReady(env)) return adminSignoutFailed("not configured");
+  try {
+    const session = await readAdminSession(
+      request,
+      env.DB,
+      adminAuthSecret(env),
+      { extend: false },
+    );
+    if (!session)
+      return json(
+        {
+          ok: false,
+          error:
+            "Your session has ended. Sign in again, then choose Sign out everywhere.",
+        },
+        401,
+        ADMIN_AUTH_CACHE,
+      );
+    await revokeAdminSessions(env.DB, session.email);
+    return adminSignoutResponse();
+  } catch (err) {
+    return adminSignoutFailed(err instanceof Error ? err.message : "unknown");
+  }
+}
+
+function adminSignoutResponse() {
+  const response = json({ ok: true }, 200, ADMIN_AUTH_CACHE);
+  response.headers.set("Set-Cookie", clearAdminCookie());
+  return response;
+}
+
+// Keep the cookie: the session may still be live, and signing out again needs it.
+function adminSignoutFailed(reason) {
+  console.error("admin sign-out failed", { reason });
+  return json(
+    { ok: false, error: "We couldn't sign you out. Please try again." },
+    503,
+    ADMIN_AUTH_CACHE,
+  );
 }
 
 async function handleAdminData(request, env, url, kind, id) {
@@ -4140,6 +4372,20 @@ async function handleFeedbackSubmit(request, env, ctx) {
     else await attJob;
   }
 
+  if (clickupFeedbackConfigured(env, request.url)) {
+    const clickupJob = fileFeedbackToClickup(
+      env,
+      record || { id: null, ticket_code: ticketCode },
+      item,
+      record?.attachments || files,
+      { origin: feedbackOrigin(env, request.url), url: request.url },
+    ).catch((err) => {
+      console.error("feedback ClickUp auto-file failed:", err);
+    });
+    if (ctx?.waitUntil) ctx.waitUntil(clickupJob);
+    else await clickupJob;
+  }
+
   // "Email me when this ships": the verified session email at once, or a double opt-in.
   let watching;
   if (record && /^(1|true|on|yes)$/i.test(str(fields.notify_on_ship))) {
@@ -4442,6 +4688,101 @@ async function handleAdminFeedback(request, env, id, ctx) {
       return json({ ok: false, error: "Invalid field value." }, 422, ADMIN_AUTH_CACHE);
     }
     console.error("admin feedback error:", err);
+    return json({ ok: false, error: "Admin feedback action failed." }, 500, ADMIN_AUTH_CACHE);
+  }
+}
+
+// Idempotent admin backfill/retry: files an unlinked feedback item into ClickUp and saves clickup_task_id.
+async function handleAdminFeedbackClickup(request, env, id) {
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "Method not allowed" }, 405, ADMIN_AUTH_CACHE);
+  }
+  const session = await authorizedAdminSession(request, env);
+  if (!session) {
+    return json(
+      { ok: false, error: "Sign in to access the admin dashboard." },
+      401,
+      ADMIN_AUTH_CACHE,
+    );
+  }
+  if (!env.DB) {
+    return json({ ok: false, error: "Database unavailable." }, 503, ADMIN_AUTH_CACHE);
+  }
+  try {
+    const existing = await getAdminFeedback(env.DB, id);
+    if (!existing) {
+      return json({ ok: false, error: "Feedback item not found." }, 404, ADMIN_AUTH_CACHE);
+    }
+    if (existing.clickup_task_id) {
+      return json(
+        {
+          ok: true,
+          already_linked: true,
+          clickup_task_id: existing.clickup_task_id,
+          clickup_url: existing.clickup_url,
+          item: existing,
+        },
+        200,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    if (!clickupFeedbackConfigured(env, request.url)) {
+      return json(
+        { ok: false, error: "ClickUp feedback filing is not configured." },
+        503,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    const result = await fileFeedbackToClickup(
+      env,
+      { id: existing.id, ticket_code: existing.ticket_code, created_at: existing.created_at },
+      existing,
+      [],
+      { origin: feedbackOrigin(env, request.url), url: request.url },
+    );
+    if (result.already_claimed) {
+      const latest = (await getAdminFeedback(env.DB, existing.id)) || existing;
+      if (latest.clickup_task_id) {
+        return json(
+          {
+            ok: true,
+            already_linked: true,
+            clickup_task_id: latest.clickup_task_id,
+            clickup_url: latest.clickup_url,
+            item: latest,
+          },
+          200,
+          ADMIN_AUTH_CACHE,
+        );
+      }
+      return json(
+        { ok: false, error: "ClickUp filing is already in progress for this feedback item." },
+        409,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    if (!result.ok) {
+      return json(
+        { ok: false, error: "Could not create a ClickUp task right now." },
+        502,
+        ADMIN_AUTH_CACHE,
+      );
+    }
+    const refreshed = (await getAdminFeedback(env.DB, existing.id)) || existing;
+    return json(
+      {
+        ok: true,
+        created: true,
+        saved_to_db: result.saved_to_db,
+        clickup_task_id: result.task_id,
+        clickup_url: result.task_url,
+        item: refreshed,
+      },
+      200,
+      ADMIN_AUTH_CACHE,
+    );
+  } catch (err) {
+    console.error("admin feedback ClickUp action failed:", err);
     return json({ ok: false, error: "Admin feedback action failed." }, 500, ADMIN_AUTH_CACHE);
   }
 }

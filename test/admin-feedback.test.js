@@ -617,3 +617,58 @@ test("admin reads degrade cleanly on a database without migration 0030", async (
     sqlite.close();
   }
 });
+
+test("admin sign-out: a refused sign out everywhere says so and never looks signed out", async (t) => {
+  const admin = await loadAdmin();
+  const button = () => ({
+    disabled: false,
+    addEventListener(_, fn) {
+      this.click = fn;
+    },
+    removeEventListener() {
+      this.click = null;
+    },
+  });
+  const one = button();
+  const everywhere = button();
+  const status = { textContent: "" };
+  const found = {
+    ".adm-signout": one,
+    ".adm-signout-everywhere": everywhere,
+    ".adm-status": status,
+  };
+  const root = new Proxy(
+    {},
+    {
+      get: (_, k) =>
+        k === "querySelector"
+          ? (selector) => found[selector] || null
+          : k === "querySelectorAll"
+            ? () => []
+            : () => {},
+    },
+  );
+  const visits = [];
+  const { history } = globalThis;
+  globalThis.history = {
+    replaceState: (_state, _title, href) => visits.push(String(href)),
+  };
+  const route = "/api/admin-auth/signout-everywhere";
+  t.after(() => {
+    globalThis.history = history;
+    delete globalThis.__routes[route];
+  });
+  admin.mount(root);
+
+  globalThis.__routes[route] = { __status: 401, ok: false, error: "Your session has ended." };
+  const pressed = everywhere.click();
+  assert.equal(one.disabled && everywhere.disabled, true, "both wait while one is running");
+  await pressed;
+  assert.deepEqual(visits, []);
+  assert.equal(status.textContent, "Your session has ended.");
+  assert.equal(one.disabled || everywhere.disabled, false);
+
+  globalThis.__routes[route] = { ok: true };
+  await everywhere.click();
+  assert.deepEqual(visits, ["/admin"]);
+});

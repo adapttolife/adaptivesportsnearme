@@ -34,7 +34,8 @@
 		"REQUIRE_FORM_LIMITER": "true",
 		"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a",
 		"UMAMI_HOST": "https://analytics.adaptivesportsnearme.com",
-		"UMAMI_WEBSITE_ID": "f8135ae5-03e3-439a-82d7-17799fb09dab"
+		"UMAMI_WEBSITE_ID": "f8135ae5-03e3-439a-82d7-17799fb09dab",
+		"CLICKUP_FEEDBACK_LIST_ID": ""
 	},
 	"d1_databases": [
 		{
@@ -73,7 +74,8 @@
 			"REQUIRE_FORM_LIMITER": "true",
 			"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a",
 			"UMAMI_HOST": "",
-			"UMAMI_WEBSITE_ID": ""
+			"UMAMI_WEBSITE_ID": "",
+			"CLICKUP_FEEDBACK_LIST_ID": ""
 		},
 		"d1_databases": [
 			{
@@ -93,7 +95,7 @@
 			}
 		],
 		"observability": {
-			"issues": { "enabled": true },
+			"issues": { "enabled": false },
 			"enabled": true
 		},
 		"ratelimits": [
@@ -142,7 +144,8 @@
 				"REQUIRE_FORM_LIMITER": "true",
 				"RESEND_SEGMENT_ID": "abae0ac1-1ed2-4d3b-9fb7-41f272a92f4a",
 				"UMAMI_HOST": "",
-				"UMAMI_WEBSITE_ID": ""
+				"UMAMI_WEBSITE_ID": "",
+				"CLICKUP_FEEDBACK_LIST_ID": ""
 			},
 			"d1_databases": [
 				{
@@ -165,6 +168,7 @@
 				"crons": []
 			},
 			"observability": {
+				"issues": { "enabled": false },
 				"enabled": true
 			},
 			"ratelimits": [

@@ -886,7 +886,7 @@ export async function updateFeedbackTriage(db, id, patch) {
       .prepare(`SELECT ${cols} FROM feedback_items WHERE id = ? OR ticket_code = ?`)
       .bind(id, id)
       .first();
-  const baseCols = "id, status, resolved_at, closed_at";
+  const baseCols = "id, status, resolved_at, closed_at, clickup_task_id";
   const existing = needsCommunity
     ? await select(`${baseCols}, is_public, public_title, planned_at`)
     : await newerOrOlder(
@@ -946,8 +946,12 @@ export async function updateFeedbackTriage(db, id, patch) {
         "Use a ClickUp task ID (like 86b2x7k) or a task link from app.clickup.com.",
         "clickup-invalid",
       );
-    updates.push("clickup_task_id = ?");
-    params.push(taskId);
+    // An empty form value never clears an active in-flight ClickUp filing claim (`pending:*`).
+    const isPendingClaim = String(existing.clickup_task_id || "").startsWith("pending:");
+    if (taskId !== null || !isPendingClaim) {
+      updates.push("clickup_task_id = ?");
+      params.push(taskId);
+    }
   }
   if (patch.planned !== undefined) {
     if (patchFlag(patch.planned)) {
@@ -1027,8 +1031,12 @@ const ADMIN_COMMUNITY_COLS = `f.intent, f.source, f.context_json, f.reporter_kin
 
 function adminShape(row) {
   if (!row) return null;
+  const rawClickupId = row.clickup_task_id && !String(row.clickup_task_id).startsWith("pending:")
+    ? row.clickup_task_id
+    : null;
   return {
     ...row,
+    clickup_task_id: rawClickupId,
     intent: row.intent || ITEM_TYPE_TO_INTENT[row.item_type] || "bug",
     source: row.source ?? null,
     context_json: row.context_json ?? null,
@@ -1041,7 +1049,7 @@ function adminShape(row) {
     vote_count: Number(row.vote_count || 0),
     attachment_count: Number(row.attachment_count || 0),
     video_url: safeHttpsUrl(row.video_url) || null,
-    clickup_url: clickupTaskUrl(row.clickup_task_id),
+    clickup_url: clickupTaskUrl(rawClickupId),
     public_status: derivePublicStatus(row.status, row.planned_at),
   };
 }

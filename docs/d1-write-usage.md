@@ -35,6 +35,8 @@ See [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) and
   than allowing rapid retries. No schema migration is needed.
 - Validation remains limited to 15 organizations every two hours, with a seven-day
   minimum recheck interval. Successful checks update both timestamps together.
+- Enrichment and classification record each website they visit in `link_checks` (at most 180 rows a
+  day between them, plus index writes). That record is what limits an organization to one visit a day from each.
 - Unchanged profile saves do not update the row or its timestamp.
 - `pipeline_writes` log events report D1's `batch_rows_written` metadata, including
   index maintenance. This includes lane batches and run-history/cursor completion;

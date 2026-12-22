@@ -21,6 +21,9 @@ import {
   managedOrganizationEvents,
   updateManagedEvent,
   deleteManagedEvent,
+  publishedClaimedOrganizationId,
+  publishedProgramOrganizationId,
+  publishedEventOrganizationId,
 } from "../src/organization-access.js";
 import worker from "../src/index.js";
 import {
@@ -191,6 +194,158 @@ test("a manager can manage only programs and events linked to their organization
     assert.equal(
       await deleteManagedEvent(db, orgId, event.id, "manager@example.test"),
       true,
+    );
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("public organization API writes use bearer sessions and cannot cross organization ownership", async () => {
+  const { sqlite, db } = database();
+  try {
+    const ownedId = "9fd14fc2-5d5d-472d-a0ca-a0a1de7651f6";
+    const otherId = "1d2c3b4a-5d5d-472d-a0ca-a0a1de7651f7";
+    const email = "manager@example.test";
+    for (const [id, name, claimEmail, isPublic] of [
+      [ownedId, "Owned Organization", email, 1],
+      [otherId, "Other Organization", "other@example.test", 1],
+    ]) {
+      sqlite
+        .prepare(
+          `INSERT INTO organizations
+           (id, name, claim_email, is_public, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'active', '2026', '2026')`,
+        )
+        .run(id, name, claimEmail, isPublic);
+    }
+
+    const secret = "organization-api-test-secret";
+    const session = await createOrganizationSession(db, email, secret);
+    const credential = `${session.id}.${session.signature}`;
+    const env = {
+      DB: db,
+      ENV_NAME: "staging",
+      PROFILE_SIGNING_KEY: secret,
+    };
+    const send = (path, method, body, authorization = credential) =>
+      worker.fetch(
+        new Request(`https://example.test${path}`, {
+          method,
+          headers: {
+            ...(authorization ? { Authorization: `Bearer ${authorization}` } : {}),
+            "Content-Type": "application/json",
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+        env,
+        { waitUntil() {} },
+      );
+
+    const unauthenticated = await send(
+      "/api/programs",
+      "POST",
+      { organization_id: ownedId, name: "Tennis" },
+      "",
+    );
+    assert.equal(unauthenticated.status, 401);
+
+    const programResponse = await send("/api/programs", "POST", {
+      organization_id: ownedId,
+      name: "Wheelchair Tennis",
+      sport_key: "tennis",
+      is_public: true,
+    });
+    assert.equal(programResponse.status, 201);
+    const program = (await programResponse.json()).item;
+    assert.equal(
+      sqlite
+        .prepare("SELECT organization_id FROM programs WHERE id = ?")
+        .get(program.id).organization_id,
+      ownedId,
+    );
+    assert.equal(
+      await publishedProgramOrganizationId(db, program.id, email),
+      ownedId,
+    );
+
+    const programUpdate = await send(`/api/programs/${program.id}`, "PATCH", {
+      name: "Updated Tennis",
+      organization_id: otherId,
+    });
+    assert.equal(programUpdate.status, 200);
+    assert.equal((await programUpdate.json()).item.name, "Updated Tennis");
+    assert.equal(
+      sqlite
+        .prepare("SELECT organization_id FROM programs WHERE id = ?")
+        .get(program.id).organization_id,
+      ownedId,
+    );
+    const otherProgram = await createManagedProgram(
+      db,
+      otherId,
+      "other@example.test",
+      { name: "Other program" },
+    );
+    assert.equal(
+      (await send(`/api/programs/${otherProgram.id}`, "PATCH", { name: "No" }))
+        .status,
+      404,
+    );
+
+    const eventResponse = await send("/api/events", "POST", {
+      organization_id: ownedId,
+      title: "Wheelchair tennis clinic",
+      starts_at: new Date(Date.now() + 86400000).toISOString(),
+      is_public: true,
+    });
+    assert.equal(eventResponse.status, 201);
+    const event = (await eventResponse.json()).item;
+    assert.equal(
+      sqlite.prepare("SELECT org_id FROM events WHERE id = ?").get(event.id)
+        .org_id,
+      ownedId,
+    );
+    assert.equal(await publishedEventOrganizationId(db, event.id, email), ownedId);
+
+    const eventUpdate = await send(`/api/events/${event.id}`, "PUT", {
+      title: "Updated clinic",
+    });
+    assert.equal(eventUpdate.status, 200);
+    assert.equal((await eventUpdate.json()).item.title, "Updated clinic");
+
+    const publicPrograms = await worker.fetch(
+      new Request("https://example.test/api/programs"),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(publicPrograms.status, 200);
+    assert.ok(
+      (await publicPrograms.json()).items.some((item) => item.id === program.id),
+    );
+    const publicEvents = await worker.fetch(
+      new Request("https://example.test/api/events"),
+      env,
+      { waitUntil() {} },
+    );
+    assert.equal(publicEvents.status, 200);
+    assert.ok((await publicEvents.json()).items.some((item) => item.id === event.id));
+
+    const hiddenOrgId = "2d3c4b5a-6d7e-489a-9abc-012345678901";
+    sqlite
+      .prepare(
+        `INSERT INTO organizations
+         (id, name, claim_email, is_public, status, created_at, updated_at)
+         VALUES (?, 'Hidden Organization', ?, 0, 'active', '2026', '2026')`,
+      )
+      .run(hiddenOrgId, email);
+    assert.equal(await publishedClaimedOrganizationId(db, hiddenOrgId, email), null);
+    assert.equal(
+      (await send("/api/events", "POST", {
+        organization_id: hiddenOrgId,
+        title: "Should not publish",
+        starts_at: new Date(Date.now() + 86400000).toISOString(),
+      })).status,
+      404,
     );
   } finally {
     sqlite.close();

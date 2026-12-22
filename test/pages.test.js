@@ -140,6 +140,19 @@ const serve = (path, env) => {
 const viaWorker = (path, env) =>
   worker.fetch(new Request(ORIGIN + path), env, {});
 
+test("/api serves the themed API documentation page", async () => {
+  const response = await serve("/api", {
+    ENV_NAME: "production",
+    ASSETS: assets(),
+  });
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-robots-tag"), "noindex");
+  assert.equal(titleOf(html), `API documentation · ${SITE_NAME}`);
+  assert.match(html, /modulepreload[^>]+\/app\/views\/api\.js/);
+  assert.match(html, /name="description" content="How organizations can read and manage/);
+});
+
 test("injectMeta replaces the whole meta block: one canonical, one og:title, the page's own title and description", () => {
   const url = new URL(ORIGIN + "/sports/tennis/");
   const html = injectMeta(
@@ -642,6 +655,98 @@ test("robots.txt: production allows crawling and names the sitemap; anything els
   assert.equal(prelaunch.status, 200);
   assert.match(prelaunch.headers.get("content-type"), /text\/plain/);
   assert.equal(await prelaunch.text(), production);
+});
+
+test("security.txt: valid RFC 9116 static file and bypasses prelaunch and maintenance gates", async () => {
+  const securityTxt = read("public/.well-known/security.txt");
+  assert.match(
+    securityTxt,
+    /^Contact: mailto:hello@adaptivesportsnearme\.com$/m,
+  );
+  assert.match(securityTxt, /^Preferred-Languages: en$/m);
+  assert.match(
+    securityTxt,
+    /^Canonical: https:\/\/adaptivesportsnearme\.com\/\.well-known\/security\.txt$/m,
+  );
+  assert.match(
+    securityTxt,
+    /^Canonical: https:\/\/www\.adaptivesportsnearme\.com\/\.well-known\/security\.txt$/m,
+  );
+  const expiresMatch = securityTxt.match(
+    /^Expires: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)$/m,
+  );
+  assert.ok(expiresMatch, "security.txt must have an ISO 8601 UTC Expires line");
+  // Intentional renewal check: bump Expires annually before it lapses.
+  assert.ok(
+    Date.parse(expiresMatch[1]) > Date.now(),
+    "security.txt Expires must be in the future (renew annually)",
+  );
+
+  const requested = [];
+  const staticAssets = {
+    async fetch(input) {
+      const req = typeof input === "string" ? new Request(input) : input;
+      const path = new URL(req.url).pathname;
+      requested.push(`${req.method} ${path}`);
+      if (path === "/.well-known/security.txt") {
+        return new Response(req.method === "HEAD" ? null : securityTxt, {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
+      return new Response("missing", { status: 404 });
+    },
+  };
+
+  // Prelaunch beta gate must not hijack /.well-known/security.txt into beta HTML.
+  const prelaunch = await viaWorker("/.well-known/security.txt", {
+    ENV_NAME: "production",
+    PRELAUNCH: "true",
+    ASSETS: staticAssets,
+  });
+  assert.equal(prelaunch.status, 200);
+  assert.match(prelaunch.headers.get("content-type"), /text\/plain/);
+  assert.equal(await prelaunch.text(), securityTxt);
+
+  const head = await worker.fetch(
+    new Request(`${ORIGIN}/.well-known/security.txt`, { method: "HEAD" }),
+    { ENV_NAME: "production", PRELAUNCH: "true", ASSETS: staticAssets },
+    {},
+  );
+  assert.equal(head.status, 200);
+  assert.match(head.headers.get("content-type"), /text\/plain/);
+
+  // Maintenance mode must not block /.well-known/security.txt either.
+  const maintenanceDb = {
+    prepare(sql) {
+      return {
+        async first() {
+          return sql.includes("site_settings") ? { value: "true" } : null;
+        },
+      };
+    },
+  };
+  const duringMaintenance = await viaWorker("/.well-known/security.txt", {
+    ENV_NAME: "production",
+    PRELAUNCH: "true",
+    DB: maintenanceDb,
+    ASSETS: staticAssets,
+  });
+  assert.equal(duringMaintenance.status, 200);
+  assert.equal(await duringMaintenance.text(), securityTxt);
+
+  // Non-GET/HEAD requests must not bypass the gates through the security.txt branch.
+  const post = await worker.fetch(
+    new Request(`${ORIGIN}/.well-known/security.txt`, { method: "POST" }),
+    { ENV_NAME: "production", PRELAUNCH: "true", ASSETS: staticAssets },
+    {},
+  );
+  assert.notEqual(post.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.deepEqual(requested, [
+    "GET /.well-known/security.txt",
+    "HEAD /.well-known/security.txt",
+    "GET /.well-known/security.txt",
+  ]);
 });
 
 test("sitemap.xml lists every sport, every state, each listed program and each grant", async () => {

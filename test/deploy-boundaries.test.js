@@ -15,7 +15,19 @@ test("staging previews and configs target the same Worker with isolated database
     Object.keys(app.previews).sort(),
     ["d1_databases", "observability", "ratelimits", "send_email", "vars"],
   );
-  assert.deepEqual(app.previews.observability, app.observability);
+  assert.deepEqual(app.observability, {
+    enabled: true,
+    issues: { enabled: true },
+  });
+  // Staging previews keep observability logs on, but disable Workers Real-Time
+  // Issues so expected staging 503s (such as unconfigured Resend keys) do not
+  // fire false alerts on the shared adaptivesportsnearme Worker.
+  for (const target of [app.previews, app.env.staging, preview]) {
+    assert.deepEqual(target.observability, {
+      enabled: true,
+      issues: { enabled: false },
+    });
+  }
   for (const target of [app.previews, app.env.staging, preview]) {
     assert.deepEqual(
       target.d1_databases,
@@ -45,6 +57,8 @@ test("staging previews and configs target the same Worker with isolated database
       // Page counts are production's alone: staging never counts into production's Umami.
       UMAMI_HOST: "",
       UMAMI_WEBSITE_ID: "",
+      // ClickUp auto-filing stays off on staging so preview tests never pollute the live tracker.
+      CLICKUP_FEEDBACK_LIST_ID: "",
     });
   }
   for (const target of [app.env.staging, preview]) {
@@ -74,6 +88,15 @@ test("staging previews and configs target the same Worker with isolated database
   assert.equal(app.name, "adaptivesportsnearme");
   assert.equal(gateConfig.name, "asnm-gate");
   assert.equal(gateConfig.main, "src/signup-gate.js");
+  // The gate is production only: it answers on its two zone routes and its cron,
+  // never on workers.dev or a version preview URL. Keep both flags written out
+  // rather than relying on a default.
+  assert.equal(gateConfig.workers_dev, false);
+  assert.equal(gateConfig.preview_urls, false);
+  assert.deepEqual(
+    gateConfig.routes.map((route) => route.pattern),
+    ["adaptivesportsnearme.com/api/subscribe*", "www.adaptivesportsnearme.com/api/subscribe*"],
+  );
   assert.equal(app.previews.vars.MAIL_TRANSPORT, "resend");
   assert.equal(preview.vars.MAIL_TRANSPORT, "resend");
   assert.equal(gateConfig.vars.MAIL_TRANSPORT, "resend");

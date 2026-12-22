@@ -21,6 +21,11 @@ export const HOME = {
 };
 
 export const PAGES = {
+  api: {
+    title: "API documentation",
+    description:
+      "How organizations can read and manage Adaptive Sports Near Me programs and events through the API.",
+  },
   sports: {
     title: "Sports",
     description:

@@ -222,7 +222,7 @@ function home(email, queueCount = 0, totals = {}, feedbackCounts = null) {
     title: site(PAGES.admin.title),
     description: PAGES.admin.description,
     railActive: "",
-    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Signed in as ${esc(email)}.</p></div><div class="adm-grid"><a class="adm-kind long" href="/admin/queue"><span>${esc(queueLabel)}</span>${A.icon("arrow-right", 20)}</a>${KINDS.map((kind) => `<a class="adm-kind" href="/admin/${kind}"><span>${esc(`${LABEL[kind]} (${Number(totals[kind]) || 0})`)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}<a class="adm-kind long" href="/admin/feedback"><span>${esc(feedbackHomeLabel(feedbackCounts))}</span>${A.icon("arrow-right", 20)}</a><a class="adm-kind long" href="/admin/beta-testers"><span>Beta testers</span>${A.icon("arrow-right", 20)}</a></div><div class="btns"><button class="adm-signout btn btn--line" type="button">Sign out</button></div></section>`,
+    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Signed in as ${esc(email)}.</p></div><div class="adm-grid"><a class="adm-kind long" href="/admin/queue"><span>${esc(queueLabel)}</span>${A.icon("arrow-right", 20)}</a>${KINDS.map((kind) => `<a class="adm-kind" href="/admin/${kind}"><span>${esc(`${LABEL[kind]} (${Number(totals[kind]) || 0})`)}</span>${A.icon("arrow-right", 20)}</a>`).join("")}<a class="adm-kind long" href="/admin/feedback"><span>${esc(feedbackHomeLabel(feedbackCounts))}</span>${A.icon("arrow-right", 20)}</a><a class="adm-kind long" href="/admin/beta-testers"><span>Beta testers</span>${A.icon("arrow-right", 20)}</a></div><div class="btns"><button class="adm-signout btn btn--line" type="button">Sign out</button><button class="adm-signout-everywhere btn btn--line" type="button">Sign out everywhere</button></div><p class="adm-status" role="status" aria-live="polite"></p></section>`,
   };
 }
 function betaTesters(items) {
@@ -1360,18 +1360,46 @@ function mountBlogTools(root) {
     root.removeEventListener("click", onTool);
   };
 }
+function mountSignout(root) {
+  const buttons = [
+    [".adm-signout", "/api/admin-auth/signout"],
+    [".adm-signout-everywhere", "/api/admin-auth/signout-everywhere"],
+  ]
+    .map(([selector, endpoint]) => [root.querySelector(selector), endpoint])
+    .filter(([button]) => button);
+  // Both wait for the one that was pressed, so signing out here can't end the
+  // session that signing out everywhere needs.
+  const busy = (on) => buttons.forEach(([button]) => (button.disabled = on));
+  const offs = buttons.map(([button, endpoint]) => {
+    const leave = async () => {
+      const status = root.querySelector(".adm-status");
+      const say = (text) => status && (status.textContent = text);
+      busy(true);
+      say("Signing out…");
+      let error = "We couldn't sign you out. Please try again.";
+      try {
+        const { result, body } = await api(endpoint, { method: "POST" });
+        if (result.ok && body.ok)
+          return A.nav("/admin", { replace: true, force: true });
+        error = body.error || error;
+      } catch {
+        // Offline or no answer: say so below.
+      }
+      say(error);
+      busy(false);
+    };
+    button.addEventListener("click", leave);
+    return () => button.removeEventListener("click", leave);
+  });
+  return () => offs.forEach((off) => off());
+}
 export function mount(root) {
   const offFeedback = mountFeedback(root);
   const offBeta = mountBetaTesters(root);
   const offBlog = mountBlogTools(root);
   const offSearch = mountListSearch(root);
   const offNote = mountNote(root);
-  const signout = root.querySelector(".adm-signout");
-  const leave = async () => {
-    await fetch("/api/admin-auth/signout", { method: "POST" });
-    A.nav("/admin", { replace: true });
-  };
-  if (signout) signout.addEventListener("click", leave);
+  const offSignout = mountSignout(root);
   const accept = root.querySelector(".adm-accept");
   if (accept)
     accept.addEventListener("click", async () => {
@@ -1418,7 +1446,7 @@ export function mount(root) {
       offBlog();
       offSearch();
       loginForm.removeEventListener("submit", submit);
-      if (signout) signout.removeEventListener("click", leave);
+      offSignout();
     };
   }
   const form = root.querySelector(".adm-form");
@@ -1463,7 +1491,7 @@ export function mount(root) {
       sportControls();
       form.removeEventListener("submit", submit);
       offNote();
-      if (signout) signout.removeEventListener("click", leave);
+      offSignout();
     };
   }
   return () => {
@@ -1472,6 +1500,6 @@ export function mount(root) {
     offBlog();
     offSearch();
     offAll();
-    if (signout) signout.removeEventListener("click", leave);
+    offSignout();
   };
 }

@@ -131,7 +131,11 @@ export async function queueFormConfirmation(
   const job = (async () => {
     try {
       if (!mailConfigured(env)) {
-        console.error("Form confirmation unavailable", {
+        const log =
+          env?.ENV_NAME === "staging" && env?.MAIL_TRANSPORT === "resend"
+            ? console.warn
+            : console.error;
+        log("Form confirmation unavailable", {
           kind,
           reason: "mail-not-configured",
         });
