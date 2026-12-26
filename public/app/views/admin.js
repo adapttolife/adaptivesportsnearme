@@ -207,7 +207,7 @@ function login(message = "") {
     title: site(PAGES.admin.title),
     description: PAGES.admin.description,
     railActive: "",
-    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Use an Adaptive Sports Near Me email address. We’ll send a one-time sign-in link.</p></div><form class="adm-card adm-login" novalidate><div class="field"><label for="admin-email">Email address</label><input id="admin-email" name="email" type="email" autocomplete="email" required></div><p class="adm-status" role="status">${esc(message)}</p><button class="btn btn--ink" type="submit">Email me a sign-in link</button></form></section>`,
+    html: `<section class="adm"><div class="adm-head"><p class="eyebrow">Private area</p><h1 tabindex="-1">Admin dashboard</h1><p>Use an Adaptive Sports Near Me email address. We’ll send a one-time sign-in link.</p></div><form class="adm-card adm-login" novalidate><div class="field"><label for="admin-email">Email address</label><input id="admin-email" name="email" type="email" autocomplete="email" required></div><p class="adm-status" role="status">${esc(message)}</p><div class="ts-box"></div><button class="btn btn--ink" type="submit">Email me a sign-in link</button></form></section>`,
   };
 }
 /** The /admin home card label: "Feedback (3 new · 2 open · 9 total)". */
@@ -1424,20 +1424,30 @@ export function mount(root) {
   const offAll = mountApplyAll(root);
   const loginForm = root.querySelector(".adm-login");
   if (loginForm) {
+    A.warmTurnstile(loginForm);
     const submit = async (event) => {
       event.preventDefault();
       const input = loginForm.elements.email,
+        button = loginForm.querySelector("button[type=submit]"),
         status = root.querySelector(".adm-status");
       if (!input.checkValidity()) return input.reportValidity();
       status.textContent = "Sending your sign-in link…";
-      const { result, body } = await api("/api/admin-auth/request-link", {
-        method: "POST",
-        body: JSON.stringify({ email: input.value }),
-      });
-      status.textContent =
-        result.ok && body.ok
-          ? "Check your email for a one-time sign-in link."
-          : body.error || "We couldn't send a sign-in link.";
+      button.disabled = true;
+      try {
+        const cf_token = await A.signInToken(loginForm, status);
+        const { result, body } = await api("/api/admin-auth/request-link", {
+          method: "POST",
+          body: JSON.stringify({ email: input.value, cf_token }),
+        });
+        status.textContent =
+          result.ok && body.ok
+            ? "Check your email for a one-time sign-in link."
+            : body.error || "We couldn't send a sign-in link.";
+      } catch (err) {
+        status.textContent = A.signInProblem(err);
+      } finally {
+        button.disabled = false;
+      }
     };
     loginForm.addEventListener("submit", submit);
     return () => {

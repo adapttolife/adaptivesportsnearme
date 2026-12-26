@@ -390,8 +390,8 @@ The rule: **sites send through Resend, people answer in Google Workspace.**
 - **Staging, preview and dev** (`ENV_NAME` not `production`) mail only addresses on `MAIL_ALLOW`, and
   only those addresses can join or leave the real list there. Anything else is logged and dropped.
   The `staging` Worker Preview goes further and holds no email sending or webhook key at all; see below.
-- **Sign-in links** are limited to 3 per address per 15 minutes (`src/signin-limit.js`), on top of the
-  per-IP form limiter. The profile notice goes out only when a save changed something.
+- **Sign-in links** need a Turnstile token and are limited to 3 per address per 15 minutes
+  (`src/signin-limit.js`), on top of the per-IP limit ([Rate limits](#rate-limits)). The profile notice goes out only when a save changed something.
 - **The newsletter.** `/api/subscribe` (the `asnm-gate` Worker in production) puts the contact in the
   ASNM Segment (`RESEND_SEGMENT_ID`) and opts them in to the ASNM Topic (`RESEND_TOPIC_ID`
   `9310c098-509b-49f6-b019-426e6ab5fd11`, "Adaptive Sports Near Me news", opt_out, public), then sends "You're on the list" with the unsubscribe link, the
@@ -449,6 +449,62 @@ trigger production Workers Real-Time Issues alerts.
 
 `test/staging-no-resend.test.js` pins the fail-closed 503 behavior, and
 `test/deploy-boundaries.test.js` pins the preview observability settings.
+
+## Rate limits
+
+Every route that can send mail (sign-in links, subscribe, submissions, feedback, watchers, profile
+saves) goes through `formLimited()` in `src/index.js`: 6 requests per IP in any 60 seconds, counted
+across all of them together. An IPv6 visitor is counted by /64 network. Two counters, in order:
+
+1. The `FORM_LIMITER` rate-limit binding. Cheap, but
+   [Cloudflare documents it as approximate](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/):
+   each location counts separately from a cached count, and requests can exceed the limit. Never
+   rely on it alone for something that sends mail.
+2. The strict count in D1 (`rate_limits`, `src/rate-limit.js`). One statement checks and counts, so
+   requests sent together can't all pass. A refused request writes nothing.
+
+Sign-in links also count per address there (3 in 15 minutes for each kind of sign-in), after the
+Turnstile check, so a script can't use up someone else's links. The table holds an HMAC, never an IP
+or an email, and rows idle for an hour are cleared by later traffic. Community votes send no mail and
+use the `VOTE_LIMITER` binding alone.
+
+If D1 can't answer, these routes answer 503. Until the migration has run they work on the binding
+alone, as before, and the counts below say `binding` instead of `counter`. Run it once per database,
+staging first (it only adds, and is safe to run twice):
+
+```sh
+npx wrangler d1 execute asnm-db-staging --config wrangler.preview.json --remote --file db/migrations/0031_rate_limits.sql
+npx wrangler d1 execute asnm-db --config wrangler.json --remote --file db/migrations/0031_rate_limits.sql
+```
+
+`asnm-gate` serves `/api/subscribe` in production and reaches the same table through its own `LIMITS`
+binding to `asnm-db`. Do not name that binding `DB`: it would switch on the maintenance and beta gates
+there. Both Workers hash with `NEWSLETTER_LINK_SECRET`, so they must hold the same value (the
+`/unsubscribe` links already need that) for one visitor to be one count.
+
+**Namespaces.** A `namespace_id` is shared by every Worker in the Cloudflare account, so each
+environment has its own: production and `asnm-gate` 2001/2002, staging and previews 2101/2102, dev
+2201/2202. adapt-to-life uses 1001 in the same account; don't use it here.
+
+**Counting 429s.** Each `formLimited()` decision is one Analytics Engine point (the per-address
+sign-in cap is not in it): dataset `asnm_rate_limits` in
+production, `asnm_rate_limits_staging` elsewhere. `blob1` is `allowed`, `limited` or `unavailable`;
+`blob2` is what decided, `counter` (D1) or `binding`; `blob3` is the route. Analytics Engine makes a
+dataset at its first write, but the account must have Analytics Engine available or the deploy is
+refused. For an alert, run daily:
+
+```sql
+SELECT blob3 AS route, blob1 AS outcome, blob2 AS decided_by, SUM(_sample_interval) AS requests
+FROM asnm_rate_limits
+WHERE timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY route, outcome, decided_by
+```
+
+A quiet day has no 429s, so zero alone is not a fault. What is: any `allowed` by `binding` on a form
+route, which means the strict count is not running (votes, routes ending in `/vote`, always say
+`binding`; ignore those); any `unavailable`;
+or zero `limited` over a period when someone deliberately sent more than 6 in a minute.
+`limited` by `counter` is the binding letting through what it should have stopped.
 
 ## Feedback auto-filing to ClickUp
 

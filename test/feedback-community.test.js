@@ -372,11 +372,9 @@ test("VOTE_LIMITER is bound in every wrangler config, production and staging ali
   const load = (p) => JSON.parse(readFileSync(file(p), "utf8"));
   const app = load("wrangler.json");
   for (const config of [app, app.env.staging, load("wrangler.preview.json"), load("wrangler.dev.json"), load("wrangler.gate.json")]) {
-    assert.deepEqual(config.ratelimits.find((r) => r.name === "VOTE_LIMITER"), {
-      name: "VOTE_LIMITER",
-      namespace_id: "1002",
-      simple: { limit: 20, period: 60 },
-    });
+    // Namespace ids differ by environment: test/rate-limit.test.js.
+    const { name, simple } = config.ratelimits.find((r) => r.name === "VOTE_LIMITER");
+    assert.deepEqual({ name, simple }, { name: "VOTE_LIMITER", simple: { limit: 20, period: 60 } });
   }
   const secrets = load("config/production-secrets.json");
   assert.equal("FEEDBACK_VOTE_SECRET" in secrets.required, false, "never a mandatory unprovisioned secret");
@@ -484,8 +482,14 @@ test("at most five confirmation emails per address per 24h; asking twice for one
       items.push(it);
     }
     const { post } = caller(baseEnv(db));
+    // A new network each time: this is the per-address cap, not the per-IP one.
+    let visitor = 0;
     const watch = (it, email = "target@example.org") =>
-      post(`/api/feedback/${it.ticket_code}/watch`, { email, cf_token: "good-token" });
+      post(
+        `/api/feedback/${it.ticket_code}/watch`,
+        { email, cf_token: "good-token" },
+        { "CF-Connecting-IP": `203.0.113.${++visitor}` },
+      );
     for (const it of items.slice(0, MAX_CONFIRMATIONS_PER_DAY)) assert.equal((await watch(it)).status, 200);
     assert.equal((await watch(items[0])).status, 200, "the same item again is fine");
     assert.equal(net.mail.length, MAX_CONFIRMATIONS_PER_DAY, "but sends nothing new");

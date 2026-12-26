@@ -378,6 +378,7 @@ export function renderBetaLandingHtml(authScript) {
         <form id="beta-login">
           <label for="email">Email address</label>
           <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+          <div id="beta-check"></div>
           <button type="submit">Email me a sign-in link</button>
           <p role="status" id="status"></p>
         </form>

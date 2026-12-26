@@ -102,7 +102,7 @@ function login(message = "") {
   return {
     title: site(PAGES.manage.title),
     description: PAGES.manage.description,
-    html: `<section class="om"><div class="om-head"><h1 tabindex="-1">Manage your organization</h1><p>Use the email address your organization gave us. We’ll send a one-time sign-in link.</p></div><form class="om-card om-login" novalidate><div class="field"><label for="om-email">Email address</label><input id="om-email" name="email" type="email" autocomplete="email" required></div><p class="om-status" role="status">${esc(message)}</p><button class="btn btn--ink" type="submit">Email me a sign-in link</button></form><p class="om-note">Need access to a listing? <a href="/help">Contact us</a>.</p></section>`,
+    html: `<section class="om"><div class="om-head"><h1 tabindex="-1">Manage your organization</h1><p>Use the email address your organization gave us. We’ll send a one-time sign-in link.</p></div><form class="om-card om-login" novalidate><div class="field"><label for="om-email">Email address</label><input id="om-email" name="email" type="email" autocomplete="email" required></div><p class="om-status" role="status">${esc(message)}</p><div class="ts-box"></div><button class="btn btn--ink" type="submit">Email me a sign-in link</button></form><p class="om-note">Need access to a listing? <a href="/help">Contact us</a>.</p></section>`,
   };
 }
 
@@ -318,23 +318,33 @@ export function mount(root) {
   };
   const form = root.querySelector(".om-login");
   if (form) {
+    A.warmTurnstile(form);
     const submit = async (event) => {
       event.preventDefault();
       const input = form.elements.email,
+        button = form.querySelector("button[type=submit]"),
         status = root.querySelector(".om-status");
       if (!input.checkValidity()) {
         input.reportValidity();
         return;
       }
       status.textContent = "Sending your sign-in link…";
-      const { result, body } = await response("/api/org-auth/request-link", {
-        method: "POST",
-        body: JSON.stringify({ email: input.value }),
-      });
-      status.textContent =
-        result.ok && body.ok
-          ? "If that email can manage an organization, a sign-in link is on its way."
-          : body.error || "We couldn't send a sign-in link. Please try again.";
+      button.disabled = true;
+      try {
+        const cf_token = await A.signInToken(form, status);
+        const { result, body } = await response("/api/org-auth/request-link", {
+          method: "POST",
+          body: JSON.stringify({ email: input.value, cf_token }),
+        });
+        status.textContent =
+          result.ok && body.ok
+            ? "If that email can manage an organization, a sign-in link is on its way."
+            : body.error || "We couldn't send a sign-in link. Please try again.";
+      } catch (err) {
+        status.textContent = A.signInProblem(err);
+      } finally {
+        button.disabled = false;
+      }
     };
     form.addEventListener("submit", submit);
     return () => {

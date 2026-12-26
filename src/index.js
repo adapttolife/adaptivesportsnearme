@@ -14,6 +14,7 @@ import { handleResendEvents } from "./resend-events.js";
 import { mailAllowed, mailConfigured } from "./mail-transport.js";
 import { recordSendFailure } from "./mail-ledger.js";
 import { signInLinkLimited, SIGN_IN_LIMITED_MESSAGE } from "./signin-limit.js";
+import { FORM_LIMIT, ipKey, limitsDb, recordLimit, takeHitOr } from "./rate-limit.js";
 import { renderBetaLandingHtml } from "./beta-landing.js";
 // Adaptive Sports Near Me — Worker entry.
 // Serves the static site (env.ASSETS), the D1-backed directory API, the admin
@@ -404,7 +405,7 @@ const application = {
           request,
           env,
           "Voting is temporarily unavailable.",
-          env.VOTE_LIMITER,
+          { votes: true },
         );
         if (limited) return limited;
         return handleFeedbackVote(request, env, feedbackAction[1]);
@@ -424,8 +425,15 @@ const application = {
       return handleFeedbackTicket(env, feedbackTicket[1]);
     }
     if (url.pathname === "/api/profile") {
-      if (request.method === "POST")
+      if (request.method === "POST") {
+        const limited = await formLimited(
+          request,
+          env,
+          "Profiles are temporarily unavailable.",
+        );
+        if (limited) return limited;
         return handleProfileUpsert(request, env, ctx);
+      }
       if (request.method === "GET") return handleProfileGet(request, env);
       return json({ ok: false, error: "Method not allowed" }, 405);
     }
@@ -1629,7 +1637,9 @@ async function handleProfileLoginRequest(request, env, url) {
       422,
       PROFILE_CACHE,
     );
-  if (await signInLinkLimited(env.DB, "profile", email))
+  const unchecked = await signInCheckFailed(request, env, data, PROFILE_CACHE);
+  if (unchecked) return unchecked;
+  if (await signInLinkLimited(env, "profile", email))
     return json({ ok: false, error: SIGN_IN_LIMITED_MESSAGE }, 429, PROFILE_CACHE);
   try {
     const nonce = newLoginNonce();
@@ -1916,13 +1926,15 @@ async function handleOrganizationLoginRequest(request, env, url) {
       422,
       ORGANIZATION_AUTH_CACHE,
     );
+  const unchecked = await signInCheckFailed(request, env, data, ORGANIZATION_AUTH_CACHE);
+  if (unchecked) return unchecked;
   try {
     const organizations = await organizationsForClaimEmail(env.DB, email);
     if (!organizations.length)
       return json({ ok: true }, 200, ORGANIZATION_AUTH_CACHE);
     // Answered like an unknown address, so the limit never tells a stranger
     // which addresses manage a listing.
-    if (await signInLinkLimited(env.DB, "organization", email))
+    if (await signInLinkLimited(env, "organization", email))
       return json({ ok: true }, 200, ORGANIZATION_AUTH_CACHE);
     const nonce = newLoginNonce();
     const token = await issueLoginToken(env.DB, email, nonce);
@@ -3261,15 +3273,80 @@ accessDialog.addEventListener("click", (event) => {
   if (event.target === accessDialog) closeAccessDialog();
 });
 
+// The spam check (Turnstile). The script loads when someone starts the form, and only shows a
+// challenge, above the button, when Cloudflare asks for one.
+let checkWidget = null;
+let checkDone = null;
+function loadCheck() {
+  if (window.turnstile || document.querySelector("script[data-check]")) return;
+  const script = document.createElement("script");
+  script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  script.async = true;
+  script.setAttribute("data-check", "");
+  script.onerror = () => script.remove();
+  document.head.appendChild(script);
+}
+function checkToken() {
+  loadCheck();
+  return new Promise((resolve) => {
+    const done = (token) => { checkDone = null; resolve(token || ""); };
+    checkDone = done;
+    const settle = (token) => { if (checkDone) checkDone(token); };
+    const started = Date.now();
+    (function run() {
+      if (checkDone !== done) return;
+      if (!window.turnstile) {
+        if (Date.now() - started > 8000) return done("");
+        return setTimeout(run, 100);
+      }
+      try {
+        if (checkWidget == null)
+          checkWidget = window.turnstile.render(document.getElementById("beta-check"), {
+            sitekey: "0x4AAAAAADr2WPepRgjp8g-R",
+            appearance: "interaction-only",
+            execution: "execute",
+            size: "flexible",
+            callback: settle,
+            "error-callback": () => { settle(""); return true; },
+            "timeout-callback": () => settle(""),
+            "before-interactive-callback": () => {
+              if (!checkDone) return;
+              document.getElementById("beta-check").style.marginTop = "12px";
+              status.textContent = "Complete the check above the button to continue.";
+            },
+            "after-interactive-callback": () => {
+              if (!checkDone) return;
+              status.textContent = "Sending your sign-in link...";
+            },
+          });
+        else window.turnstile.reset(checkWidget);
+        window.turnstile.execute(checkWidget);
+      } catch (_) {
+        done("");
+      }
+    })();
+    // Long, because a person may have a challenge to finish.
+    setTimeout(() => { if (checkDone === done) done(""); }, 120000);
+  });
+}
+form.addEventListener("focusin", loadCheck, { once: true });
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!form.reportValidity()) return;
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
   status.textContent = "Sending your sign-in link...";
   try {
+    const token = await checkToken();
+    if (!token && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+      status.textContent = "The spam check didn't finish. Reload the page and try again.";
+      return;
+    }
     const response = await fetch("/api/beta-auth/request-link", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: form.email.value }),
+      body: JSON.stringify({ email: form.email.value, cf_token: token }),
     });
     const body = await response.json();
     if (response.status === 403 && body.code === "beta-access-required") {
@@ -3280,6 +3357,8 @@ form.addEventListener("submit", async (event) => {
     status.textContent = response.ok && body.ok ? "Check your email for a one-time sign-in link." : (body.error || "We could not send a sign-in link.");
   } catch (_) {
     status.textContent = "We could not send a sign-in link.";
+  } finally {
+    button.disabled = false;
   }
 });
 </script>`);
@@ -3362,6 +3441,8 @@ async function handleBetaLoginRequest(request, env, url) {
       422,
       BETA_AUTH_CACHE,
     );
+  const unchecked = await signInCheckFailed(request, env, data, BETA_AUTH_CACHE);
+  if (unchecked) return unchecked;
   if (!(await isBetaTester(env.DB, email)))
     return json(
       {
@@ -3372,7 +3453,7 @@ async function handleBetaLoginRequest(request, env, url) {
       403,
       BETA_AUTH_CACHE,
     );
-  if (await signInLinkLimited(env.DB, "beta", email))
+  if (await signInLinkLimited(env, "beta", email))
     return json({ ok: false, error: SIGN_IN_LIMITED_MESSAGE }, 429, BETA_AUTH_CACHE);
   try {
     const token = await issueBetaLoginToken(env.DB, email);
@@ -3666,7 +3747,9 @@ async function handleAdminLoginRequest(request, env, url) {
       403,
       ADMIN_AUTH_CACHE,
     );
-  if (await signInLinkLimited(env.DB, "admin", email))
+  const unchecked = await signInCheckFailed(request, env, data, ADMIN_AUTH_CACHE);
+  if (unchecked) return unchecked;
+  if (await signInLinkLimited(env, "admin", email))
     return json({ ok: false, error: SIGN_IN_LIMITED_MESSAGE }, 429, ADMIN_AUTH_CACHE);
   try {
     const nonce = newLoginNonce();
@@ -4062,26 +4145,80 @@ async function handleAdminQueue(request, env, id) {
 }
 
 // ---- helpers ----------------------------------------------------------------
-// One per-IP limiter for every public form. Fails closed: a limiter error, or
-// a missing limiter where one is required, refuses the submission.
-async function formLimited(request, env, unavailable, limiter = env.FORM_LIMITER) {
+// One per-IP limit for every public form, sign-in links included. Two counters: the
+// FORM_LIMITER binding (cheap, but approximate: it can let a burst through) and then the
+// strict count in D1 (src/rate-limit.js), which is the one that holds. Votes send no mail and
+// use the VOTE_LIMITER binding alone. Fails closed: a limiter error, or a missing limiter
+// where one is required, refuses the submission.
+async function formLimited(request, env, unavailable, { votes = false } = {}) {
+  const limiter = votes ? env.VOTE_LIMITER : env.FORM_LIMITER;
+  const required = env.REQUIRE_FORM_LIMITER === "true";
+  const ip = request.headers.get("CF-Connecting-IP");
+  const refuse = (by) => {
+    recordLimit(env, request, "limited", by);
+    return json(
+      { ok: false, error: "Too many submissions. Please try again later." },
+      429,
+    );
+  };
+  const down = (by, err) => {
+    if (err)
+      console.error("form limiter failed", {
+        by,
+        reason: String(err?.message || "").slice(0, 80),
+      });
+    recordLimit(env, request, "unavailable", by);
+    return json({ ok: false, error: unavailable }, 503);
+  };
+
   if (limiter) {
     try {
-      const { success } = await limiter.limit({
-        key: request.headers.get("CF-Connecting-IP") || "unknown",
-      });
-      if (!success)
-        return json(
-          { ok: false, error: "Too many submissions. Please try again later." },
-          429,
-        );
-    } catch {
-      return json({ ok: false, error: unavailable }, 503);
+      const { success } = await limiter.limit({ key: ipKey(ip) });
+      if (!success) return refuse("binding");
+    } catch (err) {
+      return down("binding", err);
     }
-  } else if (env.REQUIRE_FORM_LIMITER === "true") {
-    return json({ ok: false, error: unavailable }, 503);
+  } else if (required) return down("binding");
+
+  let by = "binding";
+  if (!votes) {
+    if (limitsDb(env)) {
+      try {
+        by = "counter";
+        const taken = await takeHitOr(env, "form-ip", ipKey(ip), FORM_LIMIT, () => {
+          by = "binding"; // migration 0031 has not run here: only the binding counted
+          return true;
+        });
+        if (!taken) return refuse("counter");
+      } catch (err) {
+        return down("counter", err);
+      }
+    } else if (required) return down("counter");
   }
+  recordLimit(env, request, "allowed", by);
   return null;
+}
+
+// Sign-in links are mail to whatever address was typed, so each ask needs the same spam
+// check as the forms. Runs before the address is looked up or counted: a script can neither
+// probe addresses nor use up someone else's links.
+async function signInCheckFailed(request, env, data, cache) {
+  if (
+    await verifyTurnstile(
+      env,
+      str(data?.cf_token),
+      request.headers.get("CF-Connecting-IP"),
+    )
+  )
+    return null;
+  return json(
+    {
+      ok: false,
+      error: "Verification failed. Please reload the page and try again.",
+    },
+    403,
+    cache,
+  );
 }
 
 async function readBody(request) {
