@@ -45,6 +45,7 @@ function login(message = "", next = "") {
           <input id="account-email" name="email" type="email" autocomplete="email" required>
         </div>
         <p class="account-status" role="status">${esc(message)}</p>
+        <div class="ts-box"></div>
         <button class="btn btn--ink" type="submit">Email me a sign-in link</button>
       </form>
     </section>`,
@@ -121,23 +122,35 @@ async function signOut(root, button, endpoint) {
 
 export function mount(root) {
   const form = root.querySelector(".account-login");
-  if (form)
+  if (form) {
+    A.warmTurnstile(form);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (!form.reportValidity()) return;
       const status = root.querySelector(".account-status");
+      const button = form.querySelector("button[type=submit]");
       const values = new FormData(form);
       const email = values.get("email");
       const next = values.get("next");
       status.textContent = "Sending your link...";
-      const { response, body } = await api("/api/profile-auth/request-link", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, next }),
-      });
-      status.textContent = response.ok
-        ? "Check your inbox for your sign-in link."
-        : body.error || "We could not send a sign-in link.";
+      button.disabled = true;
+      try {
+        const cf_token = await A.signInToken(form, status);
+        const { response, body } = await api("/api/profile-auth/request-link", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, next, cf_token }),
+        });
+        status.textContent = response.ok
+          ? "Check your inbox for your sign-in link."
+          : body.error || "We could not send a sign-in link.";
+      } catch (err) {
+        status.textContent = A.signInProblem(err);
+      } finally {
+        button.disabled = false;
+      }
     });
+  }
   const signOutButton = root.querySelector(".account-signout");
   signOutButton?.addEventListener("click", () =>
     signOut(root, signOutButton, "/api/profile/signout"),

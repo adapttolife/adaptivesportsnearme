@@ -13,7 +13,7 @@ test("staging previews and configs target the same Worker with isolated database
   assert.ok(app.previews, "wrangler.json must define a previews block for wrangler preview");
   assert.deepEqual(
     Object.keys(app.previews).sort(),
-    ["d1_databases", "observability", "ratelimits", "send_email", "vars"],
+    ["analytics_engine_datasets", "d1_databases", "observability", "ratelimits", "send_email", "vars"],
   );
   assert.deepEqual(app.observability, {
     enabled: true,
@@ -45,7 +45,11 @@ test("staging previews and configs target the same Worker with isolated database
       );
     }
     assert.deepEqual(target.send_email, app.send_email);
-    assert.deepEqual(target.ratelimits, app.ratelimits);
+    // Same limits, but their own counters: test traffic never touches production's.
+    assert.deepEqual(
+      target.ratelimits,
+      app.ratelimits.map((r) => ({ ...r, namespace_id: r.namespace_id.replace(/^20/, "21") })),
+    );
     // Staging differs from production only by name, the directory gate and the
     // mail allow list: staging mails only team addresses.
     assert.deepEqual(target.vars, {
@@ -112,10 +116,8 @@ test("staging previews and configs target the same Worker with isolated database
   assert.equal(gateConfig.vars.MAIL_ALLOW, undefined);
   // Community feedback "Me too" votes have their own per-IP limiter in every config.
   for (const config of [app, app.env.staging, preview, gateConfig, load("wrangler.dev.json")]) {
-    assert.deepEqual(
-      config.ratelimits.find((r) => r.name === "VOTE_LIMITER"),
-      { name: "VOTE_LIMITER", namespace_id: "1002", simple: { limit: 20, period: 60 } },
-    );
+    const { name, simple } = config.ratelimits.find((r) => r.name === "VOTE_LIMITER");
+    assert.deepEqual({ name, simple }, { name: "VOTE_LIMITER", simple: { limit: 20, period: 60 } });
   }
   // F-017: the maintenance lanes fetch website URLs from anonymous drafts.
   // Their crons stay off until the lanes fetch only reviewed or claimed orgs.
@@ -238,6 +240,10 @@ test("remote development connects only to staging D1 and keeps production config
   assert.deepEqual(dev, {
     ...preview,
     d1_databases: preview.d1_databases.map((db) => ({ ...db, remote: true })),
+    ratelimits: preview.ratelimits.map((r) => ({
+      ...r,
+      namespace_id: r.namespace_id.replace(/^21/, "22"),
+    })),
   });
   for (const db of dev.d1_databases) {
     assert.equal(db.database_name, "asnm-db-staging");

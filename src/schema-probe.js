@@ -16,6 +16,8 @@ export const SCHEMA_FEATURES = Object.freeze({
   feedbackCommunity: "0030:feedback-community",
   // 0030_feedback_community.sql: beta_testers.last_seen_at.
   betaLastSeen: "0030:beta-last-seen",
+  // 0031_rate_limits.sql: rate_limits (strict per-IP and per-email counts).
+  rateLimits: "0031:rate-limits",
 });
 
 const MISSING = new WeakMap(); // db -> Map(key -> when it was found missing)
