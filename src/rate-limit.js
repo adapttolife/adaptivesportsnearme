@@ -15,7 +15,7 @@ import { hmacHex } from "./feedback-community.js";
 import { newerOrOlder, SCHEMA_FEATURES } from "./schema-probe.js";
 
 // Per IP, across every form and sign-in route together. The same numbers as FORM_LIMITER.
-export const FORM_LIMIT = { limit: 6, windowMs: 60_000 };
+export const FORM_LIMIT = { limit: 60, windowMs: 60_000 };
 
 // Rows idle longer than this are deleted. Longer than every window in use.
 const KEEP_MS = 60 * 60_000;

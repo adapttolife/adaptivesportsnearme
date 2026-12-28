@@ -61,7 +61,7 @@
 			"name": "FORM_LIMITER",
 			"namespace_id": "2201",
 			"simple": {
-				"limit": 6,
+				"limit": 60,
 				"period": 60
 			}
 		},
