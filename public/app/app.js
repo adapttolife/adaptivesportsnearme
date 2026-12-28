@@ -3824,6 +3824,8 @@ function tsBox(form) {
 function tsRender(ts, box) {
   if (box._wid != null) return;
   const settle = (t) => {
+    box._running = false;
+    box._asking = false;
     const d = box._done;
     box._done = null;
     if (d) d(t || "");
@@ -3850,7 +3852,21 @@ function tsRender(ts, box) {
     "expired-callback": () => {
       box._token = null;
     },
+    "before-interactive-callback": () => {
+      box._asking = true;
+      if (box._onAsk) box._onAsk(true);
+    },
+    "after-interactive-callback": () => {
+      box._asking = false;
+      if (box._onAsk) box._onAsk(false);
+    },
   });
+}
+function tsExecute(ts, box) {
+  if (box._wid == null) throw new Error("The Turnstile widget did not render.");
+  box._asking = false;
+  box._running = true;
+  ts.execute(box._wid);
 }
 /** Start the spam check as the form opens. Safe to call more than once. */
 export async function warmTurnstile(form) {
@@ -3862,9 +3878,10 @@ export async function warmTurnstile(form) {
   if (box._wid != null) return;
   try {
     tsRender(ts, box);
-    ts.execute(box._wid);
+    tsExecute(ts, box);
   } catch (_) {
     box._wid = null;
+    box._running = false;
   }
 }
 /** The form's Turnstile token. It only shows a challenge when Cloudflare asks for one.
@@ -3881,20 +3898,59 @@ export async function turnstileToken(form) {
     return t;
   }
   return new Promise((resolve) => {
-    let settled = false;
+    let timer = null;
     const done = (t) => {
-      if (!settled) {
-        settled = true;
-        resolve(t || "");
-      }
+      clearTimeout(timer);
+      if (box._done === done) box._done = null;
+      resolve(t || "");
     };
+    // One waiter at a time: a token works once, so an earlier wait on this form ends here.
+    if (box._done) box._done("");
     box._done = done;
-    if (box._wid == null) tsRender(ts, box);
-    else ts.reset(box._wid);
-    ts.execute(box._wid);
-    setTimeout(() => done(""), 30000);
+    // Long, because a person may have a challenge to finish. If one is still showing it stays,
+    // and the token it gives is kept for the next Send.
+    timer = setTimeout(() => {
+      if (!box._asking) box._running = false;
+      done("");
+    }, 120000);
+    // A check already running, perhaps with a challenge half done, is waited for, not restarted.
+    if (box._running) return;
+    try {
+      if (box._wid == null) tsRender(ts, box);
+      else ts.reset(box._wid);
+      tsExecute(ts, box);
+    } catch (_) {
+      box._wid = null;
+      box._running = false;
+      done("");
+    }
   });
 }
+/** The token a sign-in form posts as cf_token. Throws, with words for the page, when the check
+    never ran: the server would only refuse the ask. While a person has a challenge to finish,
+    `status` says so. */
+export async function signInToken(form, status) {
+  const box = tsBox(form);
+  const sending = status.textContent;
+  box._onAsk = (asking) => {
+    status.textContent = asking
+      ? "Complete the check above the button to continue."
+      : sending;
+  };
+  if (box._asking) box._onAsk(true);
+  const token = await turnstileToken(form).finally(() => {
+    box._onAsk = null;
+  });
+  if (!token && !isLocalDevHost(location.hostname))
+    throw Object.assign(
+      new Error("The spam check didn't finish. Reload the page and try again."),
+      { forPage: true },
+    );
+  return token;
+}
+/** What a sign-in form says when the ask threw: our own words, or the connection fallback. */
+export const signInProblem = (err) =>
+  err?.forPage ? err.message : "We couldn't send a sign-in link. Please try again.";
 // The site's Turnstile widget allows only the live and preview hostnames, so on these
 // local dev hosts the check never runs. Only here may a form post without a token.
 const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);

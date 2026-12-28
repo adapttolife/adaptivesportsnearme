@@ -53,10 +53,13 @@
 		"issues": { "enabled": false },
 		"enabled": true
 	},
+	"analytics_engine_datasets": [
+		{ "binding": "LIMIT_EVENTS", "dataset": "asnm_rate_limits_staging" }
+	],
 	"ratelimits": [
 		{
 			"name": "FORM_LIMITER",
-			"namespace_id": "1001",
+			"namespace_id": "2201",
 			"simple": {
 				"limit": 6,
 				"period": 60
@@ -64,7 +67,7 @@
 		},
 		{
 			"name": "VOTE_LIMITER",
-			"namespace_id": "1002",
+			"namespace_id": "2202",
 			"simple": {
 				"limit": 20,
 				"period": 60

@@ -477,10 +477,17 @@ async function postVote(code, form) {
   let { r, out } = await send({});
   // No beta session and no voter cookie yet: one quick check mints the cookie.
   if (r.status === 403 && out.code === "verify-required" && form) {
+    // Every vote button shares this one check.
+    if (form._checking) throw new Error("Complete the quick check first, then tap Me too again.");
+    form._checking = true;
     form.hidden = false;
-    const token = await A.turnstileToken(form);
-    ({ r, out } = await send({ cf_token: token }));
-    form.hidden = true;
+    try {
+      const token = await A.turnstileToken(form);
+      ({ r, out } = await send({ cf_token: token }));
+    } finally {
+      form.hidden = true;
+      form._checking = false;
+    }
   }
   if (!r.ok || !out.ok) throw new Error(out.error || "We couldn't count that. Please try again.");
   return out;
@@ -555,11 +562,11 @@ function wireWatch(root, code, signedInEmail) {
       }
       A.clearFieldError(form.elements.email);
       body.email = email;
-      body.cf_token = await A.turnstileToken(form);
     }
     btn.disabled = true;
     say("Saving…");
     try {
+      if (!signedInEmail) body.cf_token = await A.turnstileToken(form);
       const r = await fetch(`/api/feedback/${encodeURIComponent(code)}/watch`, {
         method: "POST",
         headers: { "content-type": "application/json" },

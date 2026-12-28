@@ -54,7 +54,7 @@ test("reruns preserve human edits, unrelated rows and all other tables", (t) => 
   const db = database(t);
   seed(db);
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('events','sqlite_sequence') ORDER BY name").all().map(r => r.name);
-  const snapshot = () => tables.map(name => db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all());
+  const snapshot = () => tables.map(name => db.prepare(`SELECT * FROM "${name}" ORDER BY 1`).all());
   const before = snapshot();
   db.exec(sql);
   db.prepare("UPDATE events SET is_public=0, status='cancelled', description='Reviewed by a human' WHERE id=?").run(VEGAS);
