@@ -453,7 +453,7 @@ trigger production Workers Real-Time Issues alerts.
 ## Rate limits
 
 Every route that can send mail (sign-in links, subscribe, submissions, feedback, watchers, profile
-saves) goes through `formLimited()` in `src/index.js`: 6 requests per IP in any 60 seconds, counted
+saves) goes through `formLimited()` in `src/index.js`: 60 requests per IP in any 60 seconds, counted
 across all of them together. An IPv6 visitor is counted by /64 network. Two counters, in order:
 
 1. The `FORM_LIMITER` rate-limit binding. Cheap, but
@@ -503,7 +503,7 @@ GROUP BY route, outcome, decided_by
 A quiet day has no 429s, so zero alone is not a fault. What is: any `allowed` by `binding` on a form
 route, which means the strict count is not running (votes, routes ending in `/vote`, always say
 `binding`; ignore those); any `unavailable`;
-or zero `limited` over a period when someone deliberately sent more than 6 in a minute.
+or zero `limited` over a period when someone deliberately sent more than 60 in a minute.
 `limited` by `counter` is the binding letting through what it should have stopped.
 
 ## Feedback auto-filing to ClickUp

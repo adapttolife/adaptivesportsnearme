@@ -136,15 +136,15 @@ const MAIL_ROUTES = [
 ];
 
 for (const path of MAIL_ROUTES)
-  test(`${path}: the 7th POST in a minute from one IP gets 429 while the binding still says yes`, async (t) => {
+  test(`${path}: the 61st POST in a minute from one IP gets 429 while the binding still says yes`, async (t) => {
     quiet(t);
     network(t);
     const x = site(t);
-    for (let i = 1; i <= 6; i++) assert.notEqual((await x.post(path)).status, 429, `request ${i}`);
-    const seventh = await x.post(path);
-    assert.equal(seventh.status, 429);
-    assert.match((await seventh.json()).error, /Too many/);
-    assert.equal(x.asked.length, 7, "the binding was asked, and allowed all seven");
+    for (let i = 1; i <= 60; i++) assert.notEqual((await x.post(path)).status, 429, `request ${i}`);
+    const sixtyFirst = await x.post(path);
+    assert.equal(sixtyFirst.status, 429);
+    assert.match((await sixtyFirst.json()).error, /Too many/);
+    assert.equal(x.asked.length, 61, "the binding was asked, and allowed all sixty-one");
     assert.notEqual((await x.post(path, {}, "203.0.113.8")).status, 429, "another IP is unaffected");
   });
 
@@ -152,35 +152,40 @@ test("the limit is one count across routes, so moving between forms does not res
   quiet(t);
   network(t);
   const x = site(t);
-  for (const path of MAIL_ROUTES.slice(0, 6)) assert.notEqual((await x.post(path)).status, 429, path);
-  assert.equal((await x.post(MAIL_ROUTES[6])).status, 429);
+  for (let i = 0; i < 60; i++) {
+    const path = MAIL_ROUTES[i % MAIL_ROUTES.length];
+    assert.notEqual((await x.post(path)).status, 429, path);
+  }
+  assert.equal((await x.post(MAIL_ROUTES[0])).status, 429);
 });
 
-test("twenty requests sent at once: six pass, whatever order they land in", async (t) => {
+test("seventy requests sent at once: sixty pass, whatever order they land in", async (t) => {
   quiet(t);
   network(t);
   const x = site(t);
   const all = await statuses(
-    Array.from({ length: 20 }, () => x.post("/api/beta-auth/request-link", { email: "nope" })),
+    Array.from({ length: 70 }, () => x.post("/api/beta-auth/request-link", { email: "nope" })),
   );
-  assert.equal(all.filter((s) => s === 422).length, 6);
-  assert.equal(all.filter((s) => s === 429).length, 14);
+  assert.equal(all.filter((s) => s === 422).length, 60);
+  assert.equal(all.filter((s) => s === 429).length, 10);
 });
 
-test("the window slides: never more than six in any 60 seconds, and a refusal does not extend it", async (t) => {
+test("the window slides: never more than sixty in any 60 seconds, and a refusal does not extend it", async (t) => {
   const { sqlite, DB } = database(t);
   const env = { DB, PROFILE_SIGNING_KEY: "k" };
   const at = (seconds) => takeHit(env, "form-ip", IP, FORM_LIMIT, 1_800_000_000_000 + seconds * 1000);
-  assert.equal(await at(0), true);
-  for (let i = 0; i < 5; i++) assert.equal(await at(50), true);
+  for (let i = 0; i < 60; i++) assert.equal(await at(0), true);
   const before = sqlite.prepare("SELECT * FROM rate_limits").all();
   assert.equal(await at(59), false);
   assert.deepEqual(sqlite.prepare("SELECT * FROM rate_limits").all(), before, "a refusal writes nothing");
-  // A fixed window would hand out six more here. Only the hit at 0s has aged out.
+  // A fixed window would hand out sixty more here. The old hits have aged out.
   assert.equal(await at(60), true);
+  for (let i = 0; i < 59; i++) assert.equal(await at(60), true);
+  assert.equal(await at(60), false);
   assert.equal(await at(61), false);
-  assert.equal(await at(110), true);
-  assert.equal(JSON.parse(sqlite.prepare("SELECT hits FROM rate_limits").get().hits).length, 2, "old hits are dropped");
+  assert.equal(await at(119), false);
+  assert.equal(await at(120), true);
+  assert.equal(JSON.parse(sqlite.prepare("SELECT hits FROM rate_limits").get().hits).length, 1, "old hits are dropped");
 });
 
 test("an IPv6 network is one visitor; IPv4 addresses stay separate", () => {
@@ -215,7 +220,7 @@ test("asnm-gate counts /api/subscribe through its LIMITS binding, with no DB of 
   network(t);
   const { DB: LIMITS } = database(t);
   const x = site(t, { DB: undefined, LIMITS, PROFILE_SIGNING_KEY: undefined, NEWSLETTER_LINK_SECRET: "link" });
-  for (let i = 0; i < 6; i++) assert.equal((await x.post("/api/subscribe", {}, IP, gate)).status, 403);
+  for (let i = 0; i < 60; i++) assert.equal((await x.post("/api/subscribe", {}, IP, gate)).status, 403);
   assert.equal((await x.post("/api/subscribe", {}, IP, gate)).status, 429);
   const config = load("wrangler.gate.json").d1_databases;
   assert.equal(config.some((d) => d.binding === "DB"), false);
@@ -232,7 +237,7 @@ test("the site and asnm-gate count one visitor once, though only the site has th
   const shared = { NEWSLETTER_LINK_SECRET: "link" };
   const main = site(t, { ...shared, DB });
   const signup = site(t, { ...shared, DB: undefined, LIMITS: DB, PROFILE_SIGNING_KEY: undefined, ADMIN_AUTH_SIGNING_KEY: undefined });
-  for (let i = 0; i < 6; i++) assert.notEqual((await main.post("/api/profile-auth/request-link")).status, 429);
+  for (let i = 0; i < 60; i++) assert.notEqual((await main.post("/api/profile-auth/request-link")).status, 429);
   assert.equal((await signup.post("/api/subscribe", {}, IP, gate)).status, 429);
 });
 
@@ -520,19 +525,19 @@ test("every decision is one Analytics Engine point that names no one", async (t)
   quiet(t);
   network(t);
   const x = site(t);
-  for (let i = 0; i < 7; i++) await x.post("/api/feedback/ASNM-ABC123/watch");
-  assert.equal(x.points.length, 7);
+  for (let i = 0; i < 61; i++) await x.post("/api/feedback/ASNM-ABC123/watch");
+  assert.equal(x.points.length, 61);
   assert.deepEqual(x.points[0], {
     indexes: ["/api/feedback/:code/watch"],
     blobs: ["allowed", "counter", "/api/feedback/:code/watch", "production"],
     doubles: [1],
   });
-  assert.deepEqual(x.points[6].blobs.slice(0, 2), ["limited", "counter"]);
+  assert.deepEqual(x.points[60].blobs.slice(0, 2), ["limited", "counter"]);
   assert.doesNotMatch(JSON.stringify(x.points), /203\.0\.113|ABC123/);
 
   x.env.FORM_LIMITER = { limit: async () => ({ success: false }) };
   assert.equal((await x.post("/api/subscribe", {}, "203.0.113.99")).status, 429);
-  assert.deepEqual(x.points[7].blobs.slice(0, 2), ["limited", "binding"]);
+  assert.deepEqual(x.points[61].blobs.slice(0, 2), ["limited", "binding"]);
 });
 
 test("a missing or failing Analytics Engine binding never changes the answer", async (t) => {

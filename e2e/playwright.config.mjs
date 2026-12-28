@@ -41,7 +41,7 @@ export default defineConfig({
     timeout: target.isPi ? 15_000 : 10_000,
   },
   // Keep workers at 1 on Raspberry Pi (limited RAM/CPU) and whenever writes are
-  // enabled so FORM_LIMITER (6 requests/minute) is respected.
+  // enabled so FORM_LIMITER (60 requests/minute) is respected.
   workers: target.isPi || target.canWrite ? 1 : 2,
   retries: process.env.CI ? 1 : 0,
   reporter: [

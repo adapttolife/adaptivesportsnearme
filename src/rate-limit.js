@@ -57,19 +57,23 @@ export function ipKey(ip) {
   return n.slice(0, 4).map((g) => g.toString(16)).join(":") + "::/64";
 }
 
-const TAKE = `INSERT INTO rate_limits (key, hits, last_at) VALUES (?1, json_array(?2), ?2)
+const TAKE = `INSERT INTO rate_limits (key, hits, last_at) VALUES (?, json_array(?), ?)
   ON CONFLICT (key) DO UPDATE SET
     hits = (SELECT json_group_array(value) FROM (
-      SELECT value FROM json_each(rate_limits.hits) WHERE value > ?3 UNION ALL SELECT ?2)),
-    last_at = ?2
-  WHERE (SELECT COUNT(*) FROM json_each(rate_limits.hits) WHERE value > ?3) < ?4
+      SELECT value FROM json_each(rate_limits.hits) WHERE value > ? UNION ALL SELECT ?)),
+    last_at = ?
+  WHERE (SELECT COUNT(*) FROM json_each(rate_limits.hits) WHERE value > ?) < ?
   RETURNING 1 AS taken`;
 
 /** Counts one hit. True when it fits under the limit; false (and nothing written) when it doesn't. */
 export async function takeHit(env, scope, id, { limit, windowMs }, now = Date.now()) {
   const db = limitsDb(env);
   const key = `${scope}:${(await hmacHex(limitSecret(env), `rate-limit\n${scope}\n${id}`)).slice(0, 32)}`;
-  const row = await db.prepare(TAKE).bind(key, now, now - windowMs, limit).first();
+  const cutoff = now - windowMs;
+  const row = await db
+    .prepare(TAKE)
+    .bind(key, now, now, cutoff, now, now, cutoff, limit)
+    .first();
   if (row && Math.random() * PURGE_ONE_IN < 1) await purge(db, now);
   return !!row;
 }
