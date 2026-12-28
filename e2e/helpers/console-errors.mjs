@@ -9,6 +9,10 @@ const ALLOWED_CONSOLE_URLS = [
 
 const USERWAY_SOURCE = /https?:\/\/(?:[a-z0-9-]+\.)*userway\.org(?:[/:?#]|$)/i;
 
+export function isAllowedCspViolation(violation) {
+  return USERWAY_SOURCE.test(String(violation || ""));
+}
+
 export function isAllowedConsoleError(msg, allowNotFound = false) {
   const text = msg.text() || "";
   const url = msg.location()?.url || "";

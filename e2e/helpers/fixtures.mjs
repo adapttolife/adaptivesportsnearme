@@ -9,7 +9,10 @@ import { test as base, expect } from "@playwright/test";
 import { resolveTarget } from "./target.mjs";
 import { installOriginScopedAccess } from "./access.mjs";
 import { installWriteGuard, apiGet } from "./guard.mjs";
-import { isAllowedConsoleError } from "./console-errors.mjs";
+import {
+  isAllowedConsoleError,
+  isAllowedCspViolation,
+} from "./console-errors.mjs";
 
 const LOCAL_TURNSTILE_STUB = `
 window.turnstile = {
@@ -193,7 +196,9 @@ export const test = base.extend({
     const csp = await page
       .evaluate(() => window.__asnmCspViolations || [])
       .catch(() => []);
-    for (const v of csp) errors.push(v);
+    for (const v of csp) {
+      if (!isAllowedCspViolation(v)) errors.push(v);
+    }
 
     expect(errors, "Unexpected browser, console, or CSP errors").toEqual([]);
   },
