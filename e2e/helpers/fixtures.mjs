@@ -12,6 +12,7 @@ import { installWriteGuard, apiGet } from "./guard.mjs";
 import {
   isAllowedConsoleError,
   isAllowedCspViolation,
+  isAllowedPageError,
 } from "./console-errors.mjs";
 
 const LOCAL_TURNSTILE_STUB = `
@@ -182,6 +183,7 @@ export const test = base.extend({
     });
 
     page.on("pageerror", (err) => {
+      if (isAllowedPageError(err)) return;
       errors.push(`pageerror: ${err.message}`);
     });
 

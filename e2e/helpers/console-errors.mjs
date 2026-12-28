@@ -13,6 +13,10 @@ export function isAllowedCspViolation(violation) {
   return USERWAY_SOURCE.test(String(violation || ""));
 }
 
+export function isAllowedPageError(error) {
+  return USERWAY_SOURCE.test(String(error?.stack || ""));
+}
+
 export function isAllowedConsoleError(msg, allowNotFound = false) {
   const text = msg.text() || "";
   const url = msg.location()?.url || "";
